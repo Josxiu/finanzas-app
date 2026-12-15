@@ -225,6 +225,7 @@ function letTasaMovimiento_() {
 function formulaSaldosResumen_() {
   return '=ARRAYFORMULA(LET(' +
     'ok, (Cuentas!A2:A<>"")*(Cuentas!B2:B<>""), ' +
+    'IF(SUM(ok)=0, "Todavía no hay cuentas: créalas desde la app", LET(' +
     'cu, FILTER(Cuentas!A2:A, ok), ini, FILTER(Cuentas!B2:B, ok), ' +
     'co, MAP(FILTER(Cuentas!C2:C, ok), ' + RESUMEN_F.fecha + '), ' +
     'ti, MAP(FILTER(Cuentas!F2:F&"", ok), ini, LAMBDA(t, b, IF(t<>"", t, IF(b<0, "Deuda", "Activo")))), ' +
@@ -239,7 +240,7 @@ function formulaSaldosResumen_() {
       'IF(IFERROR(COUNTIF(SPLIT(lista, "|"), c), 0)>0, "Disponible", "Ahorro y otros")))), ' +
     'tasaDe, ' + RESUMEN_F.tasa + ', ' +
     'cop, MAP(sal, mo, LAMBDA(s, m, s*tasaDe(m))), ' +
-    'HSTACK(cu, ti, gr, mo, sal, cop)))';
+    'HSTACK(cu, ti, gr, mo, sal, cop)))))';
 }
 
 /** Mes | Ingresos | Gastos | Ajustes | Neto | Acumulado, del más reciente al más viejo. */
@@ -274,8 +275,8 @@ function formulaCategoriasResumen_() {
 
 /**
  * Compara la suma de saldos de la pestaña con la que anotó la app. Avisa
- * también de montos escritos como texto: la app los entiende ("20.000") pero
- * una fórmula los cuenta como cero, y esa sería la diferencia.
+ * también de montos guardados como texto: la app los entiende ("20.000") pero
+ * una fórmula los suma mal o no los suma, y esa sería la diferencia.
  */
 function formulaControlResumen_(rangoSaldos) {
   return '=LET(' +
@@ -283,7 +284,7 @@ function formulaControlResumen_(rangoSaldos) {
     'ctrl, IFERROR(XLOOKUP("ControlSaldos", Config!F:F, Config!G:G), ""), ' +
     'fecha, IFERROR(XLOOKUP("ControlFecha", Config!F:F, Config!G:G), ""), ' +
     'textos, SUMPRODUCT((Movimientos!A2:A<>"")*ISTEXT(Movimientos!H2:H)), ' +
-    'IF(textos>0, "⚠ Hay "&textos&" montos escritos como texto: la hoja no los suma (la app sí)", ' +
+    'IF(textos>0, "⚠ Hay "&textos&" montos guardados como texto en Movimientos: revísalos, la hoja puede sumarlos mal", ' +
     'IF(ctrl="", "Abre la app una vez para comprobar", ' +
     'IF(ABS(suma-N(ctrl))<0.01, "✓ Cuadra con la app (revisado "&fecha&")", ' +
     '"⚠ No cuadra con la app (diferencia "&ROUND(suma-N(ctrl), 2)&"). Si registraste fuera de la app, ábrela para volver a comprobar."))))';
