@@ -2,26 +2,26 @@
  * Finanzas App — Hoja Config.
  *
  * Dos zonas en la misma hoja:
- *   A-D  tasas de cambio   Par | TasaAuto (GOOGLEFINANCE) | TasaManual | Nota
- *   F-G  clave-valor       MonedaBase | CatsOcultas
+ *   A-D  tasas de cambio   Par | TasaAuto (GOOGLEFINANCE) | UltimaTasa | FechaTasa
+ *   F-G  clave-valor       MonedaBase | CatsOcultas | CuentasDisponibles | ...
  * Todo lo de aquí es idempotente: agrega lo que falte sin pisar lo que ya haya.
  */
 
 /**
  * Garantiza la hoja Config. Dos zonas:
- *   A-D: tasas de cambio  Par | TasaAuto (GOOGLEFINANCE) | TasaManual | Nota
- *   F-G: clave-valor      MonedaBase | COP   ·   CatsOcultas | a|b|c
+ *   A-D: tasas de cambio  Par | TasaAuto (GOOGLEFINANCE) | UltimaTasa | FechaTasa
+ *   F-G: clave-valor      MonedaBase | COP   ·   CatsOcultas | a|b|c   ·   ...
  * Es idempotente: agrega solo las filas de moneda que falten y crea las claves
- * ausentes, sin pisar nada de lo que ya haya (tasas manuales, base elegida).
- * La TasaManual es el respaldo editable para cuando GOOGLEFINANCE da #N/A.
+ * ausentes, sin pisar nada de lo que ya haya (la base elegida, etc.).
  */
 function asegurarHojaConfig_(ss) {
   var hoja = ss.getSheetByName('Config');
   if (!hoja) {
     hoja = ss.insertSheet('Config');
-    hoja.getRange(1, 1, 1, 4).setValues([['Par', 'TasaAuto', 'TasaManual', 'Nota']]);
+    hoja.getRange(1, 1, 1, 4).setValues([['Par', 'TasaAuto', 'UltimaTasa', 'FechaTasa']]);
   }
-  // Filas de moneda que falten (no pisa las existentes ni sus tasas manuales)
+  migrarTasaManual_(hoja);
+  // Filas de moneda que falten (no pisa las que ya están)
   var filas = hoja.getDataRange().getValues();
   var pares = {};
   for (var i = 1; i < filas.length; i++) {
@@ -30,11 +30,10 @@ function asegurarHojaConfig_(ss) {
   }
   var siguiente = 2 + Object.keys(pares).length; // tras el encabezado y lo que ya está
   var agrego = false;
-  CONFIG_MONEDAS.forEach(function (m) {
-    if (pares[m.par]) return;
-    hoja.getRange(siguiente, 1, 1, 4).setValues([[m.par, '', m.manual,
-      'Tasa a COP. La manual solo se usa si la automática falla.']]);
-    hoja.getRange(siguiente, 2).setFormula('=GOOGLEFINANCE("CURRENCY:' + m.par + 'COP")');
+  CONFIG_MONEDAS.forEach(function (par) {
+    if (pares[par]) return;
+    hoja.getRange(siguiente, 1).setValue(par);
+    hoja.getRange(siguiente, 2).setFormula('=GOOGLEFINANCE("CURRENCY:' + par + 'COP")');
     siguiente++;
     agrego = true;
   });
@@ -42,7 +41,50 @@ function asegurarHojaConfig_(ss) {
   var claves = leerConfigClaves_(ss);
   if (!('MonedaBase' in claves)) { escribirConfigClave_(hoja, 'MonedaBase', 'COP'); agrego = true; }
   if (!('CatsOcultas' in claves)) { escribirConfigClave_(hoja, 'CatsOcultas', ''); agrego = true; }
+  // Cuentas que cuentan como "lo que tengo a la mano" en la pestaña Resumen,
+  // separadas por | (p. ej. Bancolombia|Nequi|Efectivo). Vacía = no se muestra.
+  if (!('CuentasDisponibles' in claves)) { escribirConfigClave_(hoja, 'CuentasDisponibles', ''); agrego = true; }
   if (agrego) SpreadsheetApp.flush();
+}
+
+/**
+ * Hojas de antes de v12.5: la columna C era una "TasaManual" que había que
+ * mantener a mano (y nadie lo hacía: quedaba un valor viejo). Pasa a ser la
+ * última tasa que vio la app, así que se limpia; recordarTasas_ la llena
+ * enseguida con la automática. Las notas de la columna D se van con ella.
+ */
+function migrarTasaManual_(hoja) {
+  if (String(hoja.getRange(1, 3).getValue()).trim() !== 'TasaManual') return;
+  hoja.getRange(1, 3, 1, 2).setValues([['UltimaTasa', 'FechaTasa']]);
+  var n = hoja.getLastRow() - 1;
+  if (n > 0) hoja.getRange(2, 3, n, 2).clearContent();
+}
+
+/**
+ * Guarda, una vez al día, la tasa que da GOOGLEFINANCE en UltimaTasa/FechaTasa.
+ * Así, el día que la fórmula falle (#N/A, que pasa), se usa la del último día
+ * en que funcionó en vez de dejar la cuenta en dólares valiendo cero.
+ * Escribe solo si hay algo nuevo: abrir la app varias veces al día no toca la hoja.
+ */
+function recordarTasas_(ss, hoy) {
+  var hoja = ss.getSheetByName('Config');
+  var n = hoja ? hoja.getLastRow() - 1 : 0;
+  if (n < 1) return;
+  var filas = hoja.getRange(2, 1, n, 4).getValues();
+  var cambio = false;
+  var nuevas = filas.map(function (f) {
+    var auto = numero_(f[1]);
+    var fecha = fechaISO_(f[3]);
+    if (MONEDAS_VALIDAS.indexOf(String(f[0]).trim()) >= 0 && auto > 0 && fecha !== hoy) {
+      cambio = true;
+      return [auto, hoy];
+    }
+    return [f[2], f[3] instanceof Date ? fecha : f[3]];
+  });
+  if (!cambio) return;
+  var rango = hoja.getRange(2, 3, n, 2);
+  hoja.getRange(2, 4, n, 1).setNumberFormat('@'); // la fecha como texto, igual que en Movimientos
+  rango.setValues(nuevas);
 }
 
 /** Lee el área clave-valor (columnas F/G) de Config: { MonedaBase, CatsOcultas }. */
@@ -59,26 +101,36 @@ function leerConfigClaves_(ss) {
   return claves;
 }
 
-/** Escribe/actualiza una clave en el área F/G (la crea al final si no existe). */
+/**
+ * Escribe/actualiza una clave en el área F/G (la crea al final si no existe).
+ * Los textos van con formato '@': si no, Sheets convierte "2026-12-15" en una
+ * fecha o "1" en número, y al leerla ya no es lo que se guardó.
+ */
 function escribirConfigClave_(hoja, clave, valor) {
   var n = Math.min(20, hoja.getMaxRows());
   var rango = hoja.getRange(1, 6, n, 2).getValues();
-  for (var i = 0; i < rango.length; i++) {
-    if (String(rango[i][0]).trim() === clave) { hoja.getRange(i + 1, 7).setValue(valor); return; }
+  var fila = -1;
+  for (var i = 0; i < rango.length && fila < 0; i++) {
+    if (String(rango[i][0]).trim() === clave) fila = i + 1;
   }
-  for (var j = 0; j < rango.length; j++) {
-    if (!String(rango[j][0]).trim()) { hoja.getRange(j + 1, 6, 1, 2).setValues([[clave, valor]]); return; }
+  for (var j = 0; j < rango.length && fila < 0; j++) {
+    if (!String(rango[j][0]).trim()) fila = j + 1;
   }
-  hoja.getRange(n + 1, 6, 1, 2).setValues([[clave, valor]]);
+  if (fila < 0) fila = n + 1;
+  hoja.getRange(fila, 6).setValue(clave);
+  var celda = hoja.getRange(fila, 7);
+  if (typeof valor === 'string') celda.setNumberFormat('@');
+  celda.setValue(valor);
 }
 
 /**
- * Tasas de cambio a COP: { USD: {tasa, esManual, sinTasa}, EUR: {...} }.
+ * Tasas de cambio a COP: { USD: {tasa, guardada, fecha, sinTasa}, EUR: {...} }.
  *
  * Tres casos distintos, y hay que poder diferenciarlos: la automática sirve,
- * la automática falló pero hay manual de respaldo, o NO hay ninguna. El último
- * caso es el peligroso: con tasa 0 la cuenta valdría 0 y desaparecería del
- * patrimonio en silencio, así que se marca `sinTasa` para que la UI avise.
+ * la automática falló y se usa la última guardada (con su fecha, para decir
+ * "tasa del 14 dic"), o NO hay ninguna. El último caso es el peligroso: con
+ * tasa 0 la cuenta valdría 0 y desaparecería del patrimonio en silencio, así
+ * que se marca `sinTasa` para que la UI avise.
  */
 function leerTasas_(ss) {
   var tasas = {};
@@ -89,10 +141,10 @@ function leerTasas_(ss) {
     var par = String(filas[i][0] || '').trim();
     if (MONEDAS_VALIDAS.indexOf(par) < 0) continue;
     var auto = numero_(filas[i][1]);   // #N/A o error llega como texto -> 0
-    var manual = numero_(filas[i][2]);
-    if (auto > 0) tasas[par] = { tasa: auto, esManual: false, sinTasa: false };
-    else if (manual > 0) tasas[par] = { tasa: manual, esManual: true, sinTasa: false };
-    else tasas[par] = { tasa: 0, esManual: false, sinTasa: true };
+    var ultima = numero_(filas[i][2]);
+    if (auto > 0) tasas[par] = { tasa: auto, guardada: false, fecha: '', sinTasa: false };
+    else if (ultima > 0) tasas[par] = { tasa: ultima, guardada: true, fecha: fechaISO_(filas[i][3]), sinTasa: false };
+    else tasas[par] = { tasa: 0, guardada: false, fecha: '', sinTasa: true };
   }
   return tasas;
 }
@@ -112,38 +164,12 @@ function guardarMonedaBase(codigo) {
     if (codigo !== 'COP') {
       var t = leerTasas_(ss)[codigo];
       if (!t || t.sinTasa || !(t.tasa > 0)) {
-        throw new Error('No hay tasa para ' + codigo + ': pon una tasa manual antes de usarla como base.');
+        throw new Error('Todavía no hay tasa para ' + codigo + ' (Google Finance no respondió). Intenta más tarde.');
       }
     }
     escribirConfigClave_(ss.getSheetByName('Config'), 'MonedaBase', codigo);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-/** Actualiza la tasa MANUAL de una moneda (columna C de su fila en Config). */
-function guardarTasaManual(par, valor) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
-    asegurarHojaConfig_(ss);
-    par = String(par || '').trim().toUpperCase();
-    if (MONEDAS_VALIDAS.indexOf(par) < 0 || par === 'COP') throw new Error('Par no válido: ' + par);
-    var v = numero_(valor);
-    if (!(v > 0)) throw new Error('La tasa manual debe ser un número mayor que cero.');
-    var hoja = ss.getSheetByName('Config');
-    var filas = hoja.getDataRange().getValues();
-    for (var i = 1; i < filas.length; i++) {
-      if (String(filas[i][0]).trim().toUpperCase() === par) {
-        hoja.getRange(i + 1, 3).setValue(v); // columna C = TasaManual
-        SpreadsheetApp.flush();
-        return getDatos(true);
-      }
-    }
-    throw new Error('No encontré la fila de ' + par + ' en Config.');
   } finally {
     lock.releaseLock();
   }

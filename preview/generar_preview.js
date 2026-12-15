@@ -32,19 +32,19 @@ const mock = `<script>
     // sale en positivo igual que la línea "debes" (antes salía "≈ $ -80.000")
     { cuenta: 'Tarjeta USD', saldoInicial: -20, fechaCorte: '2026-07-01', color: '#FF6D01', nota: '', tipo: 'Deuda', moneda: 'USD' }
   ];
-  // Tasas a COP (espejo de la hoja Config): EUR/CHF manuales, ARS sin tasa (avisos)
+  // Tasas a COP (espejo de la hoja Config): EUR/CHF con la última guardada, ARS sin tasa (avisos)
   var tasasMock = {
-    USD: { tasa: 4000, esManual: false, sinTasa: false },
-    EUR: { tasa: 4700, esManual: true, sinTasa: false },
-    GBP: { tasa: 5400, esManual: false, sinTasa: false },
-    BRL: { tasa: 800, esManual: false, sinTasa: false },
-    MXN: { tasa: 240, esManual: false, sinTasa: false },
-    ARS: { tasa: 0, esManual: false, sinTasa: true },
-    CLP: { tasa: 4.5, esManual: false, sinTasa: false },
-    PEN: { tasa: 1150, esManual: false, sinTasa: false },
-    CAD: { tasa: 3100, esManual: false, sinTasa: false },
-    CHF: { tasa: 4900, esManual: true, sinTasa: false },
-    JPY: { tasa: 28, esManual: false, sinTasa: false }
+    USD: { tasa: 4000, guardada: false, fecha: '', sinTasa: false },
+    EUR: { tasa: 4700, guardada: true, fecha: '2026-12-14', sinTasa: false },
+    GBP: { tasa: 5400, guardada: false, fecha: '', sinTasa: false },
+    BRL: { tasa: 800, guardada: false, fecha: '', sinTasa: false },
+    MXN: { tasa: 240, guardada: false, fecha: '', sinTasa: false },
+    ARS: { tasa: 0, guardada: false, fecha: '', sinTasa: true },
+    CLP: { tasa: 4.5, guardada: false, fecha: '', sinTasa: false },
+    PEN: { tasa: 1150, guardada: false, fecha: '', sinTasa: false },
+    CAD: { tasa: 3100, guardada: false, fecha: '', sinTasa: false },
+    CHF: { tasa: 4900, guardada: true, fecha: '2026-12-14', sinTasa: false },
+    JPY: { tasa: 28, guardada: false, fecha: '', sinTasa: false }
   };
   var MONEDAS_MOCK = ['COP', 'USD', 'EUR', 'GBP', 'BRL', 'MXN', 'ARS', 'CLP', 'PEN', 'CAD', 'CHF', 'JPY'];
   var monedaBaseMock = 'COP';
@@ -269,6 +269,7 @@ const mock = `<script>
       presupuestos: presupuestos.map(function (p) { return Object.assign({}, p); }),
       patrimonio: pat, patrimonioInicioMes: patInicio,
       tasas: JSON.parse(JSON.stringify(tasasMock)),
+      resumenUrl: 'https://docs.google.com/spreadsheets/d/EJEMPLO/edit#gid=1',
       monedaBase: monedaBaseMock,
       catsOcultas: catsOcultasMock.slice(),
       recurrentes: recurrentesMock.map(function (r) { return Object.assign({}, r); }),
@@ -323,19 +324,9 @@ const mock = `<script>
       if (MONEDAS_MOCK.indexOf(codigo) < 0) throw new Error('Moneda no válida: ' + codigo);
       if (codigo !== 'COP') {
         var t = tasasMock[codigo];
-        if (!t || t.sinTasa || !(t.tasa > 0)) throw new Error('No hay tasa para ' + codigo + ': pon una tasa manual antes de usarla como base.');
+        if (!t || t.sinTasa || !(t.tasa > 0)) throw new Error('No hay tasa para ' + codigo + ': Google Finance no respondió. Intenta más tarde.');
       }
       monedaBaseMock = codigo;
-      return getDatosMock();
-    },
-    guardarTasaManual: function (par, valor) {
-      par = String(par || '').trim().toUpperCase();
-      if (MONEDAS_MOCK.indexOf(par) < 0 || par === 'COP') throw new Error('Par no válido: ' + par);
-      var v = Number(String(valor).replace(/\./g, '').replace(',', '.'));
-      if (!(v > 0)) throw new Error('La tasa manual debe ser un número mayor que cero.');
-      // Si la auto estaba fallando, la manual pasa a estar en uso
-      var t = tasasMock[par] || (tasasMock[par] = { tasa: 0, esManual: true, sinTasa: true });
-      if (t.sinTasa || t.esManual) { t.tasa = v; t.esManual = true; t.sinTasa = false; }
       return getDatosMock();
     },
     guardarCatsOcultas: function (lista) {

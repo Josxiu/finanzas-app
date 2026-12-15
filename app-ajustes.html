@@ -288,8 +288,9 @@ function elegirTema(modo) {
 }
 
 // ============================================================ AJUSTES
-var VERSION = '12.4';
-var CHANGELOG = 'Diseño nuevo. Inicio con el resumen del mes y "¿En qué se fue?". ' +
+var VERSION = '12.5';
+var CHANGELOG = 'Nuevo en 12.5: tu hoja de Google trae una pestaña Resumen con tus saldos, lo disponible y el neto de cada mes, para mirarla sin abrir la app (Ajustes → Datos). Y las tasas de cambio ya no se ponen a mano: se usa la de Google Finance y, si un día falla, la última que se vio. ' +
+  'Diseño nuevo. Inicio con el resumen del mes y "¿En qué se fue?". ' +
   'El + en el centro de la barra. Cuentas que se deslizan o, con "Ver todas", todas a la vista. Categorías con iconos de línea, en cuadritos fáciles de tocar. ' +
   'Análisis por categoría mes a mes. El monto suma como calculadora (12.000 + 8.500) para meter ' +
   'varias compras de una categoría en un solo movimiento. ' +
@@ -341,6 +342,9 @@ function renderAjustes() {
   renderAjustesRecurrentes();
   renderAjustesTema();
   if (datos.hojaUrl) $('aj-hoja').href = datos.hojaUrl;
+  var elResumen = $('aj-resumen');
+  elResumen.hidden = !datos.resumenUrl;
+  if (datos.resumenUrl) elResumen.href = datos.resumenUrl;
   // El CSV sale de la propia hoja (URL de export): usa la sesión de Google que
   // ya tienes abierta, así que no hace falta pedir permisos nuevos a la app.
   var elCsv = $('aj-csv');
@@ -449,7 +453,10 @@ function renderAjustesMoneda() {
   });
 }
 
-/** Tabla de tasas: valor en uso, badge (auto/manual/sin tasa) y editar la manual. */
+/**
+ * Tabla de tasas: valor en uso y de dónde sale. Ya no se editan a mano: la app
+ * usa la de Google Finance y, si un día falla, la última que guardó.
+ */
 function renderAjustesTasas() {
   var cont = $('aj-tasas-lista');
   cont.innerHTML = '';
@@ -468,33 +475,14 @@ function renderAjustesTasas() {
 
     var badge = document.createElement('span');
     if (t.sinTasa || !(t.tasa > 0)) { badge.className = 'tf-badge sintasa'; badge.textContent = 'sin tasa'; }
-    else if (t.esManual) { badge.className = 'tf-badge manual'; badge.textContent = 'manual'; }
-    else { badge.className = 'tf-badge'; badge.textContent = 'auto'; }
+    else if (t.guardada) { badge.className = 'tf-badge manual'; badge.textContent = notaTasaGuardada(t).replace(/^ \(|\)$/g, ''); }
+    else { badge.className = 'tf-badge'; badge.textContent = 'al día'; }
 
-    var btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'btn-mini'; btn.innerHTML = icono('lapiz');
-    btn.title = 'Editar la tasa manual de respaldo';
-    btn.onclick = function () {
-      pedirTexto('Se usa solo si la tasa automática de Google Finance falla.',
-        {
-          titulo: 'Tasa manual de ' + m,
-          etiqueta: '1 ' + m + ' en COP',
-          valor: t.tasa > 0 ? montoATexto(t.tasa) : '',
-          numerico: true
-        },
-        function (v) {
-          if (v === null) return;
-          var n = parsearMonto(v);
-          if (!(n > 0)) return toast('Escribe un número mayor que cero', 'error');
-          llamar('guardarTasaManual', [m, n]);
-        });
-    };
-
-    fila.appendChild(par); fila.appendChild(val); fila.appendChild(badge); fila.appendChild(btn);
+    fila.appendChild(par); fila.appendChild(val); fila.appendChild(badge);
     cont.appendChild(fila);
   });
-  $('aj-tasas-nota').textContent = 'Tasas a COP · actualizadas al abrir la app. ' +
-    'La automática viene de Google Finance; la manual es el respaldo editable.';
+  $('aj-tasas-nota').textContent = 'Tasas a COP de Google Finance, al abrir la app. ' +
+    'Si un día no responde, se usa la última que se vio.';
 }
 
 /** Lista de cuentas: tocar abre el editor (modal de conciliar, con edición abierta). */

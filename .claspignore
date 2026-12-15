@@ -13,6 +13,7 @@
 !srv-categorias.js
 !srv-config.js
 !srv-libro.js
+!srv-resumen.js
 !index.html
 !estilos-tokens.html
 !estilos-base.html

@@ -144,7 +144,7 @@ function renderResumen() {
       // Sin tasa esas cuentas no suman al patrimonio: hay que decirlo, no
       // mostrar un "= $ 0" que parece un saldo real.
       if (t.sinTasa || !(t.tasa > 0)) return '⚠ sin tasa de ' + m;
-      return '1 ' + m + ' = ' + fmtNativo(t.tasa / tasaBase(), monedaBase) + (t.esManual ? ' (tasa manual)' : '');
+      return '1 ' + m + ' = ' + fmtNativo(t.tasa / tasaBase(), monedaBase) + notaTasaGuardada(t);
     }).join('  ·  ');
   } else {
     elTasas.textContent = '';

@@ -127,7 +127,7 @@ function textoEquivalente(c, conTasa) {
   // Solo las monedas foráneas (no COP) tienen tasa propia que pueda faltar
   var t = (datos.tasas || {})[c.moneda] || {};
   if (c.moneda !== 'COP' && (t.sinTasa || !(t.tasa > 0))) {
-    return '⚠ Sin tasa de ' + c.moneda + ': no está sumando al patrimonio (pon una tasa manual en Ajustes)';
+    return '⚠ Sin tasa de ' + c.moneda + ': no está sumando al patrimonio (Google Finance aún no responde)';
   }
   var esDeudaEnRojo = (c.tipo === 'Deuda' && c.saldo <= 0);
   var valorCOP = esDeudaEnRojo ? -c.saldoCOP : c.saldoCOP;
@@ -135,7 +135,7 @@ function textoEquivalente(c, conTasa) {
   // La tasa se expresa en la base: 1 [moneda] = [base] (rate/tasaBase)
   if (conTasa && c.moneda !== 'COP') {
     txt += ' · 1 ' + c.moneda + ' = ' + fmtNativo(t.tasa / tasaBase(), monedaBase);
-    if (t.esManual) txt += ' (tasa manual)';
+    txt += notaTasaGuardada(t);
   }
   return txt;
 }
@@ -312,6 +312,16 @@ function fechaBonita(iso) {
   if (hoy && Utilities_fmt(ayer) === hoy) return 'Ayer';
   var dias = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   return dias[d.getDay()] + ' ' + Number(p[2]) + ' ' + MESES[Number(p[1]) - 1];
+}
+/**
+ * " (tasa del 14 dic)" cuando Google Finance no respondió y se está usando la
+ * última tasa guardada; '' cuando la tasa es la de ahora mismo.
+ */
+function notaTasaGuardada(t) {
+  if (!t || !t.guardada) return '';
+  if (!t.fecha) return ' (tasa guardada)';
+  var p = t.fecha.split('-');
+  return ' (tasa del ' + Number(p[2]) + ' ' + MESES[Number(p[1]) - 1] + ')';
 }
 function Utilities_fmt(d) { // yyyy-mm-dd de un Date local
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
