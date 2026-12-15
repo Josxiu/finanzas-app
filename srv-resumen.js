@@ -19,7 +19,7 @@
  */
 
 // Súbelo cuando cambien las fórmulas o el diseño: cada hoja se rehace al abrir.
-var RESUMEN_VERSION = '1';
+var RESUMEN_VERSION = '4';
 
 // Marca que distingue NUESTRA pestaña de una "Resumen" que la persona ya tuviera.
 var RESUMEN_META = 'finanzasApp.resumen';
@@ -121,6 +121,23 @@ function construirResumen_(ss) {
     hoja.addDeveloperMetadata(RESUMEN_META, RESUMEN_VERSION);
   }
 
+  // setFormula entiende las fórmulas según el idioma de la hoja: en una hoja en
+  // español los argumentos van con ";" y las de aquí (con ",") salían #ERROR!.
+  // Se escriben con la hoja en inglés un momento; al devolverle su idioma,
+  // Google traduce las fórmulas ya guardadas y siguen funcionando.
+  var idioma = ss.getSpreadsheetLocale();
+  if (idioma !== 'en_US') ss.setSpreadsheetLocale('en_US');
+  try {
+    escribirContenidoResumen_(hoja);
+    SpreadsheetApp.flush();
+  } finally {
+    if (idioma !== 'en_US') ss.setSpreadsheetLocale(idioma);
+  }
+  return hoja.getName();
+}
+
+/** Textos, fórmulas y formato de la pestaña (la hoja ya está vacía). */
+function escribirContenidoResumen_(hoja) {
   var f = RESUMEN_FILA_CUENTAS;
   hoja.getRange('A1:B2').setValues([
     ['Resumen', ''],
@@ -180,7 +197,6 @@ function construirResumen_(ss) {
   // Aviso (no bloqueo) al editar: el dueño de la hoja siempre podría quitarlo,
   // y bloquear del todo solo serviría para confundir.
   hoja.protect().setDescription('La crea la app; se rehace sola').setWarningOnly(true);
-  return hoja.getName();
 }
 
 // ------------------------------------------------ Fórmulas
@@ -246,7 +262,7 @@ function formulaSaldosResumen_() {
 /** Mes | Ingresos | Gastos | Ajustes | Neto | Acumulado, del más reciente al más viejo. */
 function formulaMesesResumen_() {
   var aj = '"' + CAT_AJUSTE + '"';
-  return '=ARRAYFORMULA(IFERROR(LET(' +
+  return '=IFERROR(ARRAYFORMULA(LET(' +
     letMovimientos_() + letTasaMovimiento_() +
     'meses, SORT(UNIQUE(FILTER(mes, vale)), 1, TRUE), ' +
     'ing, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(tp="Ingreso")*(cat<>' + aj + ')*v*tm))), ' +
@@ -254,13 +270,13 @@ function formulaMesesResumen_() {
     'aju, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(cat=' + aj + ')*((tp="Ingreso")-(tp="Gasto"))*v*tm))), ' +
     'neto, MAP(ing, gas, aju, LAMBDA(a, b, c, a-b+c)), ' +
     'acum, SCAN(0, neto, LAMBDA(s, x, s+x)), ' +
-    'SORT(HSTACK(meses, ing, gas, aju, neto, acum), 1, FALSE)), "Todavía no hay movimientos"))';
+    'SORT(HSTACK(meses, ing, gas, aju, neto, acum), 1, FALSE))), "Todavía no hay movimientos")';
 }
 
 /** Gastos por categoría de este mes y el anterior (sin ajustes), de mayor a menor. */
 function formulaCategoriasResumen_() {
   var aj = '"' + CAT_AJUSTE + '"';
-  return '=ARRAYFORMULA(IFERROR(LET(' +
+  return '=IFERROR(ARRAYFORMULA(LET(' +
     letMovimientos_() + letTasaMovimiento_() +
     'hoy, TODAY(), ' +
     'esteMes, YEAR(hoy)&"-"&TEXT(MONTH(hoy),"00"), ' +
@@ -270,7 +286,7 @@ function formulaCategoriasResumen_() {
     'este, MAP(cats, LAMBDA(c, SUMPRODUCT(gasto*(cat&""=c)*(mes=esteMes)*v*tm))), ' +
     'pasado, MAP(cats, LAMBDA(c, SUMPRODUCT(gasto*(cat&""=c)*(mes=mesPasado)*v*tm))), ' +
     'nombres, MAP(cats, LAMBDA(c, IF(c="", "Sin categoría", c))), ' +
-    'SORT(HSTACK(nombres, este, pasado), 2, FALSE)), "Sin gastos este mes ni el pasado"))';
+    'SORT(HSTACK(nombres, este, pasado), 2, FALSE))), "Sin gastos este mes ni el pasado")';
 }
 
 /**
