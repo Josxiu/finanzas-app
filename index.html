@@ -602,7 +602,7 @@
             </div>
             <div class="titulo-seccion"><span class="etiqueta">Tasas de cambio</span></div>
             <div class="tarjeta">
-              <p class="ayuda" id="aj-tasas-nota">Tasas a COP. La automática viene de Google Finance; si falla, se usa la manual de respaldo (editable).</p>
+              <p class="ayuda" id="aj-tasas-nota">Tasas a COP de Google Finance. Si un día no responde, se usa la última que se vio.</p>
               <div id="aj-tasas-lista"></div>
             </div>
           </div>
@@ -638,6 +638,10 @@
             <div class="tarjeta">
               <a id="aj-hoja" class="fila-ajuste" href="#" target="_blank" rel="noopener">
                 <span class="fa-txt"><b>Abrir la hoja de Google</b><span class="mini">Ver o corregir los datos directamente</span></span>
+                <svg class="ic"><use href="#i-enlace"/></svg>
+              </a>
+              <a id="aj-resumen" class="fila-ajuste" href="#" target="_blank" rel="noopener" hidden>
+                <span class="fa-txt"><b>Ver el resumen en la hoja</b><span class="mini">Saldos, lo disponible y el neto de cada mes, sin abrir la app</span></span>
                 <svg class="ic"><use href="#i-enlace"/></svg>
               </a>
               <a id="aj-csv" class="fila-ajuste" href="#" target="_blank" rel="noopener">

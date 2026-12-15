@@ -17,6 +17,7 @@
  *   srv-categorias.js   categorías y presupuestos
  *   srv-config.js       hoja Config: moneda base, tasas y categorías ocultas
  *   srv-libro.js        qué hoja abre cada usuario (y crearla la primera vez)
+ *   srv-resumen.js      la pestaña Resumen de la hoja (fórmulas para mirar)
  */
 
 // Hoja del DUEÑO (quien despliega). Vinculado a la hoja no hace falta: la
@@ -35,14 +36,9 @@ var PAGINA_MOVIMIENTOS = 300;
 // Monedas soportadas (v9). COP es el pivote: las tasas de Config van XXX→COP.
 var MONEDAS_VALIDAS = ['COP', 'USD', 'EUR', 'GBP', 'BRL', 'MXN', 'ARS', 'CLP', 'PEN', 'CAD', 'CHF', 'JPY'];
 
-// Filas de tasa que debe tener Config (con su tasa manual de respaldo, aprox).
-// La automática (GOOGLEFINANCE) manda; la manual solo se usa si aquella falla.
-var CONFIG_MONEDAS = [
-  { par: 'USD', manual: 4000 }, { par: 'EUR', manual: 4700 }, { par: 'GBP', manual: 5400 },
-  { par: 'BRL', manual: 800 }, { par: 'MXN', manual: 240 }, { par: 'ARS', manual: 4 },
-  { par: 'CLP', manual: 4.5 }, { par: 'PEN', manual: 1150 }, { par: 'CAD', manual: 3100 },
-  { par: 'CHF', manual: 4900 }, { par: 'JPY', manual: 28 }
-];
+// Monedas que tienen fila de tasa en Config. La tasa sale de GOOGLEFINANCE; la
+// app guarda la última que vio (una vez al día) para cuando esa fórmula falle.
+var CONFIG_MONEDAS = ['USD', 'EUR', 'GBP', 'BRL', 'MXN', 'ARS', 'CLP', 'PEN', 'CAD', 'CHF', 'JPY'];
 
 // abrirLibro_() vive en srv-libro.js: cada usuario tiene su propia hoja.
 
@@ -132,10 +128,11 @@ function calcularDatos_() {
   asegurarColumnaValorDestino_(ss);  // columna para transferencias entre monedas
   asegurarColumnaUid_(ss);           // columna para la cola de pendientes (offline)
   asegurarHojaConfig_(ss);           // hoja de tasas de cambio
+  var hoyISO = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  recordarTasas_(ss, hoyISO);        // guarda la tasa del día por si mañana falla
 
   // Los movimientos que se repiten cada mes se crean al abrir la app, antes de
   // leer nada (así el resumen ya los incluye). Es idempotente por mes.
-  var hoyISO = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   generarRecurrentes_(ss, hoyISO);
 
   var cuentas = leerCuentas_(ss);
@@ -147,6 +144,7 @@ function calcularDatos_() {
     ? String(claves.MonedaBase) : 'COP';
   var catsOcultas = String(claves.CatsOcultas || '').split('|')
     .map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+  asegurarResumen_(ss, claves);      // la pestaña Resumen (solo trabaja si falta o cambió)
 
   // Tasa a COP de cada cuenta según su moneda (COP = 1). Todo lo consolidado
   // (patrimonio, resumen, evolución) se muestra en COP con estas tasas.
@@ -163,6 +161,7 @@ function calcularDatos_() {
     c.saldoCOP = c.saldo * c.tasa;          // equivalente consolidado
     patrimonio += c.saldoCOP;
   });
+  anotarControlResumen_(ss, claves, cuentas, hoyISO); // para que Resumen compruebe sus cuentas
 
   // ¿La cuenta / categoría aparece en algún movimiento? (decide si se puede eliminar)
   var usadas = {}, catsUsadas = {};
@@ -219,6 +218,7 @@ function calcularDatos_() {
     recurrentes: leerRecurrentes_(ss), // lo que se repite cada mes
     historia: historia,
     hojaUrl: ss.getUrl(),   // enlace directo a la hoja (Ajustes → Datos)
+    resumenUrl: urlResumen_(ss, claves), // directo a la pestaña Resumen ('' si aún no está)
     // Para exportar a CSV sin pedir permisos nuevos: la propia hoja se descarga
     // desde su URL de export, aprovechando la sesión de Google del usuario.
     csvUrl: ss.getUrl().replace(/\/edit.*$/, '') +
