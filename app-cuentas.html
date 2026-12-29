@@ -1,456 +1,420 @@
 <script>
 /* =====================================================================
-   Finanzas App — Cuentas: cuadre de saldo, detalle de una cuenta y modal de cuenta nueva.
+   Finanzas App — El detalle de un banco o una cuenta, y todo lo que se hace con
+   ellas: cuadrar, crear, editar, abrir y cerrar un CDT.
    ===================================================================== */
+// Colores para elegir, con separación suficiente para reconocerlos en la lista
+var PALETA = ['#1D4ED8', '#5B21B6', '#BE185D', '#C2410C', '#FFD43B', '#3F6212', '#0F766E', '#0891B2', '#64748B', '#1F2937'];
 
-// ============================================================ AJUSTAR SALDO
-/* Cuadra una cuenta contra el saldo real del banco. El campo arranca con el
-   saldo que la app calcula: así el formato (y el signo, en la tarjeta) queda
-   claro y solo hay que corregir lo que sobre o falte. */
-function abrirAjuste(c) {
-  cuentaAjustando = c;
-  $('ajuste-titulo').textContent = 'Cuadrar ' + c.cuenta;
-  $('ajuste-calculado').textContent = fmtNativo(c.saldo, c.moneda);
-  $('aj-real').value = montoATexto(c.saldo);
-  // Deuda = la definida así en la hoja (SaldoInicial negativo), no una cuenta
-  // que quedó en rojo de paso: si no, el aviso saldría donde no toca.
-  $('ajuste-nota').textContent = (c.saldoInicial < 0
-    ? 'Es una deuda: el saldo va en negativo (−63.226 = debes 63.226).'
-    : 'Escribe el saldo que muestra el banco ahora mismo.') +
-    (c.moneda !== 'COP' ? ' Todo en ' + c.moneda + ', la moneda de la cuenta.' : '');
-  actualizarDifAjuste();
-  // Los campos van en la moneda de la cuenta: que el símbolo no mienta
-  $('aj-simbolo').textContent = simboloDe(c.moneda);
-  $('si-simbolo').textContent = simboloDe(c.moneda);
+// ============================================================ DETALLE
+var detalle = null; // { tipo: 'banco' | 'cuenta', nombre }
+var rangoCuenta = DIAS_RANGO[leerPref('rangoCuenta')] ? Number(leerPref('rangoCuenta')) : 3;
 
-  // Sección "Editar cuenta": siempre arranca plegada y con los valores actuales
-  $('si-bloque').hidden = true;
-  $('si-fecha').textContent = c.fechaCorte;
-  $('si-valor').value = montoATexto(c.saldoInicial);
-  $('ec-nombre').value = c.cuenta;
-  $('ec-nota').value = c.nota || '';
-  ecColorSel = c.color;
-  var pintarPaletaEc = function () {
-    renderPaletaEn('ec-paleta', ecColorSel, function (col) { ecColorSel = col; pintarPaletaEc(); });
-  };
-  pintarPaletaEc();
-  ecMonedaSel = c.moneda || 'COP';
-  pintarMonedasEc();
-  // Eliminar solo se ofrece si NINGÚN movimiento usa la cuenta (el servidor revalida)
-  $('si-eliminar').hidden = c.enUso !== false;
+/** Abrir es solo poner el hash: así el botón atrás del navegador la cierra. */
+function abrirCuenta(c) { location.hash = '#cuenta/' + encodeURIComponent(c.cuenta); }
 
-  $('modal-ajuste').hidden = false;
+/** Lo que muestra el detalle, o null si ese nombre ya no existe. */
+function grupoDelDetalle(d) {
+  if (d.tipo === 'banco') return gruposDeBanco().filter(function (g) { return g.nombre === d.nombre; })[0] || null;
+  var c = cuentaPorNombre(d.nombre);
+  return c ? { nombre: c.cuenta, color: c.color, cuentas: esDeuda(c) ? [] : [c], deudas: esDeuda(c) ? [c] : [], unica: c } : null;
 }
 
-function eliminarCuentaActual() {
-  var c = cuentaAjustando;
-  confirmar('Se eliminará "' + c.cuenta + '". No tiene movimientos, así que no se pierde nada más.',
-    { titulo: 'Eliminar cuenta', aceptar: 'Eliminar', peligro: true }, function (si) {
-      if (!si) return;
-      cerrarAjuste();
-      llamar('eliminarCuenta', [c.cuenta]);
-    });
-}
-function cerrarAjuste() { $('modal-ajuste').hidden = true; cuentaAjustando = null; }
+function renderDetalle() {
+  var g = grupoDelDetalle(detalle);
+  if (!g) return irA('resumen');
+  var c = g.unica, deuda = c && esDeuda(c);
+  var principales = deuda ? g.deudas : g.cuentas;
+  inicialDe($('cd-inicial'), g.nombre, g.color);
+  $('cd-nombre').textContent = g.nombre;
+  $('cd-saldo').textContent = deuda ? (c.saldo > 0.005 ? '+' : '') + fmtNativo(Math.abs(c.saldo), c.moneda) : totalDe(principales);
 
-function guardarSaldoInicial() {
-  var c = cuentaAjustando; // capturar antes de cerrar
-  var valor = parsearMonto($('si-valor').value);
-  if (isNaN(valor)) return toast('Escribe el saldo inicial', 'error');
-  var nombre = $('ec-nombre').value.trim();
-  if (!nombre) return toast('El nombre no puede quedar vacío', 'error');
+  var notas = [];
+  if (deuda) {
+    var p = pagado(c);
+    notas.push(c.saldo > 0.005 ? 'Tienes saldo a favor' : c.saldo > -0.005 ? 'Al día, no debes nada' : 'Debes' + (p !== null ? ' · ' + Math.round(p * 100) + ' % pagado' : ''));
+  } else if (!c) notas.push(queTiene({ cuentas: g.cuentas, deudas: [] }));
+  if (c && c.cerrada) notas.push('Cerrada');
+  if (equivalente(principales)) notas.push(equivalente(principales));
+  if (c && c.nota) notas.push(c.nota);
+  $('cd-detalle').textContent = notas.join(' · ');
 
-  var cambios = {
-    nombre: nombre,
-    saldoInicial: valor,
-    color: ecColorSel,
-    nota: $('ec-nota').value.trim(),
-    moneda: ecMonedaSel
+  $('cd-registrar').lastChild.textContent = deuda ? 'Pagar' : 'Registrar';
+  $('cd-registrar').onclick = function () {
+    if (deuda) return abrirRegistrar({ tipo: 'Pago tarjeta', destino: c.cuenta });
+    abrirRegistrar({ cuenta: (g.cuentas.filter(function (x) { return x.producto !== 'CDT'; })[0] || g.cuentas[0]).cuenta });
   };
-  var igual = nombre === c.cuenta && valor === c.saldoInicial &&
-              ecColorSel === c.color && cambios.nota === (c.nota || '') &&
-              ecMonedaSel === (c.moneda || 'COP');
-  if (igual) { cerrarAjuste(); return; }
+  var todas = g.cuentas.concat(g.deudas);
+  $('cd-cuadrar').onclick = function () {
+    if (todas.length === 1) return abrirCuadrar(todas[0]);
+    abrirLista('¿Cuál quieres cuadrar?', '', todas.map(function (x) {
+      return { titulo: x.cuenta, sub: saldoCorto(x), alTocar: function () { abrirCuadrar(x); } };
+    }));
+  };
+  $('cd-mas').onclick = function () { abrirOpciones(g, todas); };
 
+  pintarProductos(g);
+  renderGraficaCuenta(principales);
+
+  var nombres = nombresDe(todas);
+  var movs = datos.movimientos.filter(function (m) { return nombres.indexOf(m.cuenta) >= 0 || nombres.indexOf(m.cuentaDestino) >= 0; });
+  $('cd-ver-todo').hidden = !c || !movs.length;
+  $('cd-ver-todo').onclick = function () { verMovimientosDe({ cuenta: c.cuenta }); };
+  if (movs.length) pintarMovimientos($('cd-movs'), movs.slice(0, 15), { cuentas: nombres, compacta: true });
+  else pintarEn($('cd-movs'), [nodo('p', 'vacio', 'Todavía no tiene movimientos.')]);
+}
+
+/** En un banco: qué hay en cada cosa. En un CDT, solo su bloque. */
+function pintarProductos(g) {
   var partes = [];
-  if (valor !== c.saldoInicial) {
-    // El valor viejo va en la moneda VIEJA y el nuevo en la nueva: si no, al
-    // pasar de COP a USD el mensaje decía "US$ 500.000 → US$ 600.000".
-    partes.push('Saldo inicial: ' + fmtNativo(c.saldoInicial, c.moneda) + ' → ' +
-      fmtNativo(valor, ecMonedaSel) + ' (el saldo actual se recalcula)');
+  if (!g.unica) {
+    var sueltas = g.cuentas.filter(function (c) { return c.producto !== 'CDT'; });
+    partes.push(nodo('div', 'lista', sueltas.map(filaProducto)));
   }
-  if (nombre !== c.cuenta) partes.push('Nombre → "' + nombre + '" (se actualiza en todo el historial)');
-  if (ecMonedaSel !== (c.moneda || 'COP')) {
-    partes.push('Moneda → ' + ecMonedaSel + ' (los números guardados NO se convierten: solo cambia en qué moneda se leen)');
-  }
-
-  var aplicar = function () {
-    cerrarAjuste();
-    llamar('editarCuenta', [c.cuenta, cambios]);
-  };
-  // Solo se pregunta si hay algo con consecuencias (saldo, nombre o moneda);
-  // cambiar color o nota se guarda directo.
-  if (partes.length) {
-    confirmar('· ' + partes.join('\n· '), { titulo: 'Guardar cambios de ' + c.cuenta, aceptar: 'Guardar' },
-      function (si) { if (si) aplicar(); });
-  } else {
-    aplicar();
-  }
+  g.cuentas.filter(function (c) { return c.producto === 'CDT'; }).forEach(function (c) { partes.push(bloqueCDT(c)); });
+  if (!g.unica && g.deudas.length) partes.push(nodo('div', 'lista', g.deudas.map(filaProducto)));
+  pintarEn($('cd-productos'), partes);
+  $('cd-productos').className = partes.length ? 'bloque' : '';
+}
+function filaProducto(c) {
+  var alDia = c.saldo > -0.005;
+  var f = nodo('button', 'fila', [
+    nodo('span', 'txt', [nodo('b', '', c.producto && c.producto !== 'CDT' && !esDeuda(c) ? c.producto : c.cuenta),
+      nodo('small', '', esDeuda(c) ? 'Deuda, no se resta del total' : c.producto ? c.cuenta : '')]),
+    nodo('span', 'val', [nodo('b', 'num', esDeuda(c) && alDia ? 'Al día' : fmtNativo(esDeuda(c) ? -c.saldo : c.saldo, c.moneda)),
+      equivalente([c]) ? nodo('small', 'num', equivalente([c])) : null]),
+    icono('sigue')
+  ]);
+  f.onclick = function () { abrirCuenta(c); };
+  return f;
 }
 
-/** Muestra en vivo el movimiento que se va a crear, antes de confirmar. */
-function actualizarDifAjuste() {
-  if (!cuentaAjustando) return;
-  var real = parsearMonto($('aj-real').value);
-  var elDif = $('ajuste-dif'), elExplica = $('ajuste-explica');
+/** Lo que rinde un capital a esa tasa efectiva anual en esos días. */
+function gananciaCDT(capital, tasaEA, apertura, vence) {
+  return capital * (Math.pow(1 + tasaEA / 100, diasEntre(apertura, vence) / 365) - 1);
+}
+function par(nombre, valor, clase) { return nodo('div', 'par ' + (clase || ''), [nodo('span', '', nombre), nodo('b', 'num', valor)]); }
 
-  if (isNaN(real)) {
-    elDif.textContent = '—';
-    elDif.className = '';
-    elExplica.textContent = '';
-    $('aj-guardar').disabled = true;
-    return;
+function bloqueCDT(c) {
+  var completo = c.apertura && c.vence && c.tasaEA > 0;
+  var partes = [nodo('div', 'cab', [nodo('b', '', c.cuenta), nodo('b', 'num', fmtNativo(c.saldo, c.moneda))])];
+  if (c.apertura && c.vence) {
+    var faltan = diasEntre(datos.hoy, c.vence);
+    partes.push(barrita(diasEntre(c.apertura, datos.hoy) / diasEntre(c.apertura, c.vence)));
+    partes.push(nodo('div', 'par plazos', [nodo('span', '', 'Desde el ' + diaMes(c.apertura)),
+      nodo('span', faltan <= DIAS_AVISO_CDT && !c.cerrada ? 'vence' : 'suave', c.cerrada ? 'Cerrado' : mayuscula(textoVence(faltan)) + (Math.abs(faltan) > 1 ? ', el ' + diaMes(c.vence) : ''))]));
   }
-  var dif = real - cuentaAjustando.saldo;
-  if (Math.abs(dif) < 0.01) dif = 0; // si no, los flotantes pintan un feo "$ -0"
-
-  var mon = cuentaAjustando.moneda;
-  $('aj-guardar').disabled = false;
-  elDif.textContent = (dif > 0 ? '+' : '') + fmtNativo(dif, mon);
-  elDif.className = dif === 0 ? '' : (dif > 0 ? 'verde' : 'rojo');
-
-  if (dif === 0) {
-    elExplica.textContent = '✔ La cuenta ya está cuadrada, no se creará ningún movimiento.';
-  } else {
-    elExplica.textContent = 'Se creará un ' + (dif > 0 ? 'Ingreso' : 'Gasto') + ' de ' +
-      fmtNativo(Math.abs(dif), mon) + ' con categoría Ajuste, con fecha de hoy.';
+  if (c.tasaEA > 0) partes.push(par('Tasa', Number(c.tasaEA).toLocaleString('es-CO') + ' % EA'));
+  if (completo && !c.cerrada) partes.push(par('Ganancia estimada', fmtSigno(Math.round(gananciaCDT(c.saldo, c.tasaEA, c.apertura, c.vence)), c.moneda)));
+  if (!c.cerrada) {
+    var b = nodo('button', 'btn sec', completo ? 'Cerrar CDT' : 'Completar la tasa y las fechas');
+    b.onclick = function () { if (completo) abrirCierreCDT(c); else abrirCuentaEditar(c); };
+    partes.push(b);
   }
+  return nodo('div', 'cdt', partes);
 }
 
-function guardarAjuste() {
-  var real = parsearMonto($('aj-real').value);
-  if (isNaN(real)) return toast('Escribe el saldo real', 'error');
-  var cuenta = cuentaAjustando.cuenta; // capturar antes de cerrar
-  cerrarAjuste();
-  llamar('ajustarSaldo', [cuenta, real]);
-}
-
-// ============================================================ DETALLE DE CUENTA
-var cuentaDetalle = null; // nombre de la cuenta abierta en la subvista
-var chartCuenta = null;
-var rangoCuenta = Number(leerPref('rangoCuenta')) || 3;
-if ([1, 3, 6, 12].indexOf(rangoCuenta) < 0) rangoCuenta = 3;
-
-/** Abrir es solo poner el hash: así el botón atrás del navegador cierra la vista. */
-function abrirCuenta(c) {
-  location.hash = '#cuenta/' + encodeURIComponent(c.cuenta);
-}
-
-/**
- * Sincroniza la vista con el hash. Tres formas:
- *   #cuenta/Nombre     subvista de detalle de cuenta
- *   #registrar         subvista de Registrar
- *   #ajustes/grupo     un grupo concreto de Ajustes (índice → detalle)
- */
-function manejarHash() {
-  if (!datos) return;
-  var h = decodeURIComponent(location.hash || '');
-  if (h.indexOf('#cuenta/') === 0) {
-    var nombre = h.substring(8);
-    if (datos.cuentas.some(function (c) { return c.cuenta === nombre; })) {
-      cuentaDetalle = nombre;
-      irA('cuenta');
-      return;
+/** Lo que se hace de vez en cuando con un banco o una cuenta. */
+function abrirOpciones(g, todas) {
+  var ops = [];
+  if (g.cuentas.some(function (c) { return c.producto !== 'CDT'; })) {
+    ops.push({ titulo: 'Abrir un CDT', sub: 'Pasa plata de esta cuenta a un CDT', icono: 'reloj', alTocar: function () { abrirNuevoCDT(g.cuentas.filter(function (c) { return c.producto !== 'CDT'; })[0]); } });
+  }
+  todas.forEach(function (c) {
+    if (c.producto === 'CDT' && !c.cerrada) {
+      ops.push({ titulo: 'Cerrar ' + c.cuenta, sub: 'Cuando el banco devuelve la plata', icono: 'subir', alTocar: function () { abrirCierreCDT(c); } });
     }
-  }
-  if (h === '#registrar') { irA('registrar'); return; }
-  if (h.indexOf('#ajustes') === 0) {
-    var grupo = h.indexOf('/') > 0 ? h.substring(h.indexOf('/') + 1) : null;
-    if (vistaActual !== 'ajustes') irA('ajustes');
-    mostrarGrupoAjustes(grupo);
-    return;
-  }
-  // Hash vacío o inválido: si estábamos en una subvista, volver a la base
-  if (vistaActual === 'cuenta' || vistaActual === 'registrar') {
-    cuentaDetalle = null;
-    irA(vistaBase);
-    return;
-  }
-  // Atrás desde un grupo de Ajustes: volver al índice (en móvil se nota;
-  // en PC el índice ya se ve y mostrarGrupoAjustes deja abierto el primero).
-  if (vistaActual === 'ajustes') mostrarGrupoAjustes(null);
+    ops.push({ titulo: 'Editar ' + (todas.length > 1 ? c.cuenta : 'la cuenta'), sub: 'Nombre, banco, color…', icono: 'ajustes', alTocar: function () { abrirCuentaEditar(c); } });
+  });
+  abrirLista(g.nombre, '', ops);
 }
 
-function renderCuentaDetalle() {
-  var c = cuentaPorNombre(cuentaDetalle);
-  if (!c) { cuentaDetalle = null; irA('resumen'); return; }
-  $('titulo-vista').textContent = c.cuenta;
-
-  $('cd-hero').style.setProperty('--color-cuenta', c.color);
-  var esDeuda = c.tipo === 'Deuda';
-  $('cd-tipo').textContent = (esDeuda ? 'Deuda — debes' : 'Saldo') +
-    (c.moneda !== monedaBase ? ' (' + c.moneda + ')' : '');
-  var saldoMostrar = (esDeuda && c.saldo <= 0) ? -c.saldo : c.saldo;
-  // Hero: cifra clave, con el código de moneda en gris
-  $('cd-saldo').innerHTML = fmtNativo(saldoMostrar, c.moneda, 'html');
-  $('cd-saldo').className = 'valor-grande ' + ((esDeuda && c.saldo <= 0) || c.saldo < 0 ? 'rojo' : '');
-
-  var eq = $('cd-equiv');
-  if (c.moneda !== monedaBase) {
-    eq.hidden = false;
-    eq.textContent = textoEquivalente(c, true);
-  } else {
-    // Limpiar además de ocultar: si no, al volver de una cuenta en dólares
-    // el texto viejo quedaba ahí (y con .mini{display:block} llegaba a verse)
-    eq.hidden = true;
-    eq.textContent = '';
-  }
-  $('cd-nota').textContent = c.nota || '';
-
-  document.querySelectorAll('#cd-rangos .chip').forEach(function (b) {
-    b.classList.toggle('activa', Number(b.dataset.cdrango) === rangoCuenta);
-  });
-
-  renderGraficaCuenta(c);
-
-  // Ingresos y gastos del mes en curso de ESTA cuenta (en su moneda)
-  var mesHoy = datos.hoy.substring(0, 7);
-  var ing = 0, gas = 0;
-  datos.movimientos.forEach(function (m) {
-    if (m.fecha.substring(0, 7) !== mesHoy || m.cuenta !== c.cuenta) return;
-    if (m.tipo === 'Ingreso') ing += m.valor;
-    if (m.tipo === 'Gasto') gas += m.valor;
-  });
-  $('cd-titulo-mes').textContent = 'Este mes en ' + c.cuenta;
-  $('cd-ingresos').textContent = fmtNativo(ing, c.moneda);
-  $('cd-gastos').textContent = fmtNativo(gas, c.moneda);
-
-  // Últimos movimientos que tocan la cuenta (editar = tocar la fila, como siempre)
-  var iconos = {};
-  datos.categorias.forEach(function (x) { iconos[x.categoria] = x.icono; });
-  var lista = datos.movimientos.filter(function (m) {
-    return m.cuenta === c.cuenta || m.cuentaDestino === c.cuenta;
-  }).slice(0, 15);
-  var cont = $('cd-movs');
-  cont.innerHTML = '';
-  if (!lista.length) {
-    cont.innerHTML = '<div class="mensaje-vacio">' + icono('historial') +
-      'Sin movimientos todavía</div>';
-  } else {
-    pintarMovimientos(cont, lista, iconos);
-  }
-}
-
-/** Línea del saldo día a día de la cuenta, con degradado de su color. */
-function renderGraficaCuenta(c) {
-  if (chartCuenta) { chartCuenta.destroy(); chartCuenta = null; }
-  if (typeof Chart === 'undefined') return;
-
-  var h = datos.historia || { fechas: [], porCuenta: {} };
-  var n = { 1: 30, 3: 90, 6: 180, 12: 365 }[rangoCuenta] || 90;
-  var fechas = h.fechas.slice(-n);
-  var valores = (h.porCuenta[c.cuenta] || []).slice(-n);
-  // Los null del principio son días anteriores al corte de la cuenta: fuera
-  var ini = 0;
-  while (ini < valores.length && valores[ini] === null) ini++;
-  fechas = fechas.slice(ini);
-  valores = valores.slice(ini);
-
-  var vacia = valores.length < 2;
-  $('cd-graf-vacia').hidden = !vacia;
-  $('chart-cuenta').parentElement.style.display = vacia ? 'none' : 'block';
-  if (vacia) return;
-  $('cd-titulo-graf').textContent = 'Saldo día a día (' +
-    (rangoCuenta === 1 ? 'último mes' : 'últimos ' + rangoCuenta + ' meses') + ')';
-
-  var ctx = $('chart-cuenta').getContext('2d');
-  var alto = $('chart-cuenta').parentElement.clientHeight || 220;
-  var grad = ctx.createLinearGradient(0, 0, 0, alto);
-  grad.addColorStop(0, hexA(c.color, 0.35));
-  grad.addColorStop(1, hexA(c.color, 0.02));
-
-  var etiquetas = fechas.map(function (f) {
-    return Number(f.substring(8, 10)) + ' ' + MESES[Number(f.substring(5, 7)) - 1];
-  });
-  chartCuenta = new Chart($('chart-cuenta'), {
-    type: 'line',
-    data: {
-      labels: etiquetas,
-      datasets: [{
-        data: valores,
-        borderColor: c.color, backgroundColor: grad, fill: true,
-        tension: 0.3, pointRadius: 0, pointHitRadius: 14, borderWidth: 2
-      }]
-    },
-    options: {
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: {
-          title: function (items) { return fechaBonita(fechas[items[0].dataIndex]); },
-          label: function (x) { return ' ' + fmtNativo(x.parsed.y, c.moneda); },
-          afterLabel: function (x) {
-            if (x.dataIndex === 0) return '';
-            var dif = x.parsed.y - x.dataset.data[x.dataIndex - 1];
-            if (Math.abs(dif) < 0.01) return '';
-            return (dif >= 0 ? ' ↑ +' : ' ↓ −') + montoATexto(Math.abs(dif)) + ' vs el día anterior';
-          }
-        } }
-      },
-      scales: {
-        x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } },
-        // etiquetaCorta, como el resto de la app: con el /1000+'k' a mano una
-        // cuenta de $500 mostraba "0,5k" y una de millones repetía el mismo número.
-        y: { ticks: { callback: function (v, i, ticks) { return etiquetaEje(v, ticks); } } }
-      }
-    }
+function renderGraficaCuenta(cuentas) {
+  var moneda = monedaComun(cuentas);
+  var deuda = esDeuda(cuentas[0]);
+  var s = serieDeSaldos(cuentas, moneda);
+  $('cd-bloque-graf').hidden = s.fechas.length < 2;
+  if (s.fechas.length < 2) return;
+  pintarRangos('cd-rangos', rangoCuenta, s.fechas.length);
+  var fechas = s.fechas.slice(-DIAS_RANGO[rangoCuenta]);
+  var valores = s.valores.slice(-DIAS_RANGO[rangoCuenta]);
+  if (deuda) valores = valores.map(function (v) { return -v; }); // cuánto se debe
+  $('cd-bloque-graf').querySelector('h2').textContent = deuda ? 'Lo que debes' : 'Saldo';
+  var ult = fechas.length - 1, m = moneda || monedaBase;
+  graficaLinea($('graf-cuenta'), {
+    alto: esEscritorio() ? 190 : 160, series: [{ valores: valores }],
+    marcasX: [[0, diaMes(fechas[0])], [ult, 'Hoy']].concat(ult > 20 ? [[Math.round(ult / 2), diaMes(fechas[Math.round(ult / 2)])]] : []),
+    descripcion: 'Saldo de ' + fmtNativo(valores[0], m) + ' a ' + fmtNativo(valores[ult], m),
+    tip: tipDeSaldo(fechas, valores, m)
   });
 }
 
-// ============================================================ CUENTA NUEVA
-var ncTipoSel = 'Activo'; // tipo elegido en el modal de cuenta nueva
+// ============================================================ CUADRAR
+/* Se compara contra lo que dice el banco. Una deuda se escribe como la dice el
+   banco también: "debes 186.400", en positivo. */
+var cuentaCuadrando = null;
 
-/** Pinta una paleta de swatches en cualquier contenedor. */
-function renderPaletaEn(contId, seleccionado, alElegir) {
-  var cont = $(contId);
-  cont.innerHTML = '';
-  PALETA.forEach(function (color) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'swatch' + (color === seleccionado ? ' activa' : '');
-    b.style.background = color;
-    b.onclick = function () { alElegir(color); };
-    cont.appendChild(b);
-  });
+function abrirCuadrar(c) {
+  cuentaCuadrando = c;
+  var deuda = esDeuda(c), calculado = deuda ? -c.saldo : c.saldo;
+  $('cu-titulo').textContent = 'Cuadrar ' + c.cuenta;
+  $('cu-nota').textContent = c.moneda !== monedaBase ? 'En ' + c.moneda + ', la moneda de la cuenta.' : '';
+  $('cu-lbl').textContent = deuda ? 'Cuánto debes hoy, según el banco' : 'Cuánto tienes hoy, según el banco';
+  $('cu-simbolo').textContent = simboloDe(c.moneda);
+  $('cu-real').value = montoATexto(calculado);
+  $('cu-calculado').textContent = fmtNativo(calculado, c.moneda);
+  pintarDiferencia();
+  abrirModal('modal-cuadrar', 'cu-real');
+  if (esEscritorio()) $('cu-real').select();
 }
-function renderPaleta() {
-  renderPaletaEn('nc-paleta', colorSel, function (c) { colorSel = c; renderPaleta(); });
+/** El saldo real escrito, con el signo que usa la app (NaN si no hay número). */
+function saldoReal() {
+  var v = parsearMonto($('cu-real').value);
+  return esDeuda(cuentaCuadrando) ? 0 - v : v;
 }
-
-/** Chips de moneda (12) en un contenedor; al elegir llama a onPick(moneda). */
-function renderMonedasEn(contId, sel, onPick) {
-  var cont = $(contId);
-  cont.innerHTML = '';
-  MONEDAS_UI.forEach(function (m) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'chip' + (m === sel ? ' activa' : '');
-    b.textContent = m + ' ' + simboloDe(m);
-    b.onclick = function () { onPick(m); };
-    cont.appendChild(b);
-  });
-}
-/** Chips de moneda del modal de cuenta nueva (se re-pinta al elegir). */
-function pintarMonedasNc() {
-  renderMonedasEn('nc-monedas', ncMonedaSel, function (m) {
-    ncMonedaSel = m; $('nc-simbolo').textContent = simboloDe(m); pintarMonedasNc();
-  });
-}
-/** Chips de moneda del editor de cuenta (dentro del modal de conciliar). */
-function pintarMonedasEc() {
-  renderMonedasEn('ec-monedas', ecMonedaSel, function (m) {
-    ecMonedaSel = m; $('si-simbolo').textContent = simboloDe(m); pintarMonedasEc();
-  });
+/** Dice qué movimiento se va a crear, antes de crearlo. */
+function pintarDiferencia() {
+  var c = cuentaCuadrando, dif = Math.round((saldoReal() - c.saldo) * 100) / 100;
+  $('cu-guardar').disabled = !dif; // NaN (sin número) o cero: nada que hacer
+  $('cu-dif').textContent = isNaN(dif) ? '—' : fmtSigno(dif, c.moneda);
+  $('cu-explica').textContent = isNaN(dif) ? '' : !dif ? 'Ya cuadra: no hay nada que ajustar.'
+    : 'Se registra hoy un ' + (dif > 0 ? 'ingreso' : 'gasto') + ' de ' + fmtNativo(Math.abs(dif), c.moneda) + ' en la categoría Ajuste.';
 }
 
-function abrirModalCuenta(tipoInicial) {
-  ncTipoSel = tipoInicial === 'Deuda' ? 'Deuda' : 'Activo';
-  $('nc-nombre').value = '';
-  $('nc-saldo').value = '';
-  $('nc-nota').value = '';
-  colorSel = ncTipoSel === 'Deuda' ? '#C5221F' : PALETA[0];
-  ncMonedaSel = 'COP';
-  renderPaleta();
-  pintarMonedasNc();
-  $('nc-simbolo').textContent = simboloDe(ncMonedaSel);
-  pintarTipoCuentaNueva();
-  $('modal-cuenta').hidden = false;
-  $('nc-nombre').focus();
-}
-function cerrarModalCuenta() { $('modal-cuenta').hidden = true; }
+// ============================================================ CREAR Y EDITAR
+var cuentaEditando = null; // null = nueva
+var ctaTipo = 'Activo';
+var ctaColor = PALETA[0];
+var PRODUCTOS_DE = {
+  Activo: [['', 'Cuenta'], ['Disponible', 'Disponible'], ['Ahorro', 'Ahorro'], ['CDT', 'CDT']],
+  Deuda: [['', 'Otra deuda'], ['Tarjeta', 'Tarjeta de crédito'], ['Préstamo', 'Préstamo']]
+};
 
-function pintarTipoCuentaNueva() {
-  document.querySelectorAll('#nc-tipos .chip').forEach(function (b) {
-    b.classList.toggle('activa', b.dataset.nctipo === ncTipoSel);
-  });
-  var esDeuda = ncTipoSel === 'Deuda';
-  $('nc-titulo').textContent = esDeuda ? 'Nueva deuda' : 'Nueva cuenta';
-  $('nc-lbl-saldo').textContent = esDeuda ? 'Cuánto debes hoy' : 'Saldo actual';
-  $('nc-ayuda').textContent = esDeuda
-    ? 'Una tarjeta de crédito, un préstamo... Escribe cuánto debes (en positivo) y la app la lleva como deuda: los pagos la van bajando hacia cero.'
-    : 'La cuenta arranca hoy con el saldo que escribas.';
-  $('nc-nombre').placeholder = esDeuda ? 'Ej: Tarjeta Rappi, Préstamo mamá' : 'Ej: Daviplata';
+/** Desde el Inicio: qué se quiere agregar. */
+function elegirQueAgregar() {
+  var origen = cuentasActivas().filter(function (c) { return c.producto !== 'CDT' && c.saldo > 0; })[0];
+  abrirLista('Agregar', '', [
+    { titulo: 'Una cuenta', sub: 'Un banco, una billetera o el efectivo', icono: 'mas', alTocar: function () { abrirCuentaNueva('Activo'); } },
+    origen ? { titulo: 'Un CDT', sub: 'Con plata que ya tienes en una cuenta', icono: 'reloj', alTocar: function () { abrirNuevoCDT(origen); } } : null,
+    { titulo: 'Una deuda', sub: 'Una tarjeta de crédito o un préstamo', icono: 'tarjeta', alTocar: function () { abrirCuentaNueva('Deuda'); } }
+  ].filter(Boolean));
+}
+
+function abrirCuentaNueva(tipo) { abrirEditorCuenta(null, tipo || 'Activo'); }
+function abrirCuentaEditar(c) { abrirEditorCuenta(c, c.tipo); }
+
+function abrirEditorCuenta(c, tipo) {
+  cuentaEditando = c;
+  ctaTipo = tipo;
+  ctaColor = c ? c.color : PALETA[datos.cuentas.length % PALETA.length];
+  $('cta-tipos').hidden = !!c;
+  $('cta-nombre').value = c ? c.cuenta : '';
+  $('cta-saldo').value = c ? montoATexto(esDeuda(c) ? -c.saldoInicial : c.saldoInicial) : '';
+  $('cta-nota').value = c ? c.nota || '' : '';
+  $('cta-banco').value = c ? c.banco || '' : '';
+  $('cta-tasa').value = c && c.tasaEA ? String(c.tasaEA).replace('.', ',') : '';
+  $('cta-apertura').value = c ? c.apertura || '' : '';
+  $('cta-vence').value = c ? c.vence || '' : '';
+  llenarSelect($('cta-moneda'), MONEDAS_UI);
+  $('cta-moneda').value = c ? c.moneda : monedaBase;
+  var bancos = {};
+  datos.cuentas.forEach(function (x) { bancos[x.banco || x.cuenta] = true; });
+  pintarEn($('lista-bancos'), Object.keys(bancos).map(function (b) { var o = nodo('option'); o.value = b; return o; }));
+  // Eliminar solo si nunca se usó; ocultar, solo si ya está en ceros
+  $('cta-eliminar').hidden = !c || c.enUso !== false;
+  $('cta-ocultar').hidden = !c || (!c.cerrada && Math.abs(c.saldo) >= 0.01);
+  $('cta-ocultar').textContent = c && c.cerrada ? 'Volver a mostrarla' : 'Ya no la uso: ocultarla';
+  pintarTipoCuenta();
+  $('cta-producto').value = c ? c.producto || '' : '';
+  pintarCamposCDT();
+  pintarPaleta();
+  abrirModal('modal-cuenta', 'cta-nombre');
+}
+function pintarTipoCuenta() {
+  var deuda = ctaTipo === 'Deuda', c = cuentaEditando;
+  marcarOpcion('cta-tipos', 'tipo', ctaTipo);
+  llenarSelect($('cta-producto'), PRODUCTOS_DE[ctaTipo]);
+  $('cta-titulo').textContent = c ? 'Editar ' + c.cuenta : deuda ? 'Nueva deuda' : 'Nueva cuenta';
+  $('cta-nombre').placeholder = deuda ? 'Ej: Tarjeta, Préstamo' : 'Ej: Efectivo';
+  $('cta-lbl-saldo').textContent = c ? (deuda ? 'Cuánto debías' : 'Saldo') + ' el ' + diaMes(c.fechaCorte) + ' ' + c.fechaCorte.substring(0, 4)
+    : deuda ? 'Cuánto debes hoy' : 'Cuánto tienes hoy';
+  $('cta-ayuda').textContent = c ? 'Con esto empezó en la app. Si lo cambias, el saldo de hoy se recalcula.' : '';
+  pintarCamposCDT();
+}
+function pintarCamposCDT() {
+  $('cta-cdt').hidden = $('cta-producto').value !== 'CDT';
+  $('cta-simbolo').textContent = simboloDe($('cta-moneda').value);
+}
+function pintarPaleta() {
+  var colores = PALETA.indexOf(ctaColor) < 0 ? [ctaColor].concat(PALETA) : PALETA; // el que ya tenía
+  pintarEn($('cta-colores'), colores.map(function (col, i) {
+    var punto = nodo('i');
+    punto.style.background = col;
+    var b = nodo('button', '', [punto]);
+    b.setAttribute('aria-label', 'Color ' + (i + 1));
+    marcarActivo(b, col === ctaColor);
+    b.onclick = function () { ctaColor = col; pintarPaleta(); };
+    return b;
+  }));
+}
+
+/** "9,75" -> 9.75; vacío -> '' ; lo que no sea un número -> NaN */
+function leerTasa(id) {
+  var t = $(id).value.trim().replace('%', '').replace(',', '.');
+  return t === '' ? '' : Number(t);
 }
 
 function guardarCuenta() {
-  var nombre = $('nc-nombre').value.trim();
-  var saldo = parsearMonto($('nc-saldo').value);
-  if (!nombre) return toast('Escribe el nombre', 'error');
+  var c = cuentaEditando, deuda = ctaTipo === 'Deuda';
+  var saldo = parsearMonto($('cta-saldo').value);
+  var d = {
+    nombre: $('cta-nombre').value.trim(), saldoInicial: deuda ? 0 - saldo : saldo, color: ctaColor, nota: $('cta-nota').value.trim(),
+    moneda: $('cta-moneda').value, banco: $('cta-banco').value.trim(), producto: $('cta-producto').value
+  };
+  if (d.producto === 'CDT') {
+    d.tasaEA = leerTasa('cta-tasa');
+    d.apertura = $('cta-apertura').value;
+    d.vence = $('cta-vence').value;
+    if (isNaN(d.tasaEA)) return toast('La tasa debe ser un número, por ejemplo 9,75', 'error');
+  }
+  if (!d.nombre) return toast('Escribe el nombre', 'error');
   if (isNaN(saldo)) return toast('Escribe el saldo (0 si está en ceros)', 'error');
-  cerrarModalCuenta();
-  llamar('agregarCuenta', [{
-    cuenta: nombre,
-    saldoInicial: saldo, // si es deuda, el servidor lo guarda en negativo
-    color: colorSel,
-    nota: $('nc-nota').value.trim(),
-    tipo: ncTipoSel,
-    moneda: ncMonedaSel
-  }]);
+  if (!c) {
+    d.cuenta = d.nombre;
+    d.tipo = ctaTipo;
+    return llamarDesde('modal-cuenta', 'agregarCuenta', [d]);
+  }
+
+  // Solo se manda lo que cambió, y se pregunta si cambia algo de fondo
+  var cambios = {}, avisos = [];
+  Object.keys(d).forEach(function (k) {
+    var antes = k === 'nombre' ? c.cuenta : c[k] === undefined || c[k] === null ? '' : c[k];
+    if (d[k] !== antes) cambios[k] = d[k];
+  });
+  if (!Object.keys(cambios).length) return cerrarModal('modal-cuenta');
+  if (cambios.nombre) avisos.push('Se llamará "' + d.nombre + '" en todo el historial.');
+  if (cambios.saldoInicial !== undefined) avisos.push('El saldo de hoy cambia en ' + fmtSigno(d.saldoInicial - c.saldoInicial, d.moneda) + '.');
+  if (cambios.moneda) avisos.push('Los números se quedan iguales, pero se leen en ' + d.moneda + '. No se convierten.');
+  var aplicar = function () {
+    llamar('editarCuenta', [c.cuenta, cambios], function (ok) {
+      if (!ok) return;
+      cerrarModal('modal-cuenta');
+      // Si se estaba viendo esa cuenta, seguir viéndola con su nombre nuevo
+      if (cambios.nombre && location.hash === '#cuenta/' + encodeURIComponent(c.cuenta)) location.replace('#cuenta/' + encodeURIComponent(d.nombre));
+    });
+  };
+  if (!avisos.length) return aplicar();
+  confirmar(avisos.join('\n'), { titulo: '¿Guardar los cambios?', aceptar: 'Guardar' }, function (si) { if (si) aplicar(); });
 }
 
-/** Conecta el cuadre de saldo, el detalle de cuenta y el modal de cuenta nueva. */
+// ============================================================ CDT
+var uidCDT = ''; // de la operación abierta: reintentarla no la duplica
+
+function abrirNuevoCDT(origen) {
+  uidCDT = nuevoUid();
+  llenarSelect($('cdt-origen'), cuentasActivas().filter(function (c) { return c.producto !== 'CDT'; }).map(function (c) {
+    return [c.cuenta, c.cuenta + ' · ' + saldoCorto(c)];
+  }));
+  $('cdt-origen').value = origen.cuenta;
+  $('cdt-monto').value = $('cdt-tasa').value = '';
+  $('cdt-apertura').value = datos.hoy;
+  $('cdt-vence').value = '';
+  proponerNombreCDT();
+  pintarGanancia();
+  abrirModal('modal-cdt', 'cdt-monto');
+}
+/** "CDT Nu"; si ya existe, "CDT Nu 2". */
+function proponerNombreCDT() {
+  var c = cuentaPorNombre($('cdt-origen').value);
+  var base = 'CDT ' + (c.banco || c.cuenta), n = 1, nombre = base;
+  while (cuentaPorNombre(nombre)) nombre = base + ' ' + ++n;
+  $('cdt-nombre').value = nombre;
+  $('cdt-simbolo').textContent = simboloDe(c.moneda);
+}
+function datosNuevoCDT() {
+  return {
+    uid: uidCDT, nombre: $('cdt-nombre').value.trim(), origen: $('cdt-origen').value, monto: parsearMonto($('cdt-monto').value),
+    tasaEA: leerTasa('cdt-tasa'), apertura: $('cdt-apertura').value, vence: $('cdt-vence').value
+  };
+}
+function pintarGanancia() {
+  var d = datosNuevoCDT();
+  $('cdt-ganancia').textContent = d.monto > 0 && d.tasaEA > 0 && d.apertura && d.vence > d.apertura
+    ? 'En ' + diasEntre(d.apertura, d.vence) + ' días ganaría cerca de ' +
+      fmtNativo(Math.round(gananciaCDT(d.monto, d.tasaEA, d.apertura, d.vence)), monedaDe(d.origen)) + ', antes de retención.'
+    : '';
+}
+function guardarNuevoCDT() {
+  var d = datosNuevoCDT();
+  if (!(d.monto > 0)) return toast('Escribe cuánto pones', 'error');
+  if (!(d.tasaEA > 0)) return toast('Escribe la tasa, por ejemplo 9,75', 'error');
+  if (!d.apertura || !d.vence) return toast('Escribe cuándo se abre y cuándo vence', 'error');
+  if (d.vence <= d.apertura) return toast('Debe vencer después de abrirse', 'error');
+  if (!d.nombre) return toast('Ponle un nombre', 'error');
+  llamarDesde('modal-cdt', 'abrirCDT', [d]);
+}
+
+var cdtCerrando = null;
+function abrirCierreCDT(c) {
+  cdtCerrando = c;
+  uidCDT = nuevoUid();
+  $('cc-titulo').textContent = 'Cerrar ' + c.cuenta;
+  $('cc-simbolo').textContent = simboloDe(c.moneda);
+  $('cc-recibido').value = '';
+  $('cc-saldo').textContent = fmtNativo(c.saldo, c.moneda);
+  var destinos = cuentasActivas().filter(function (x) { return x.producto !== 'CDT' && x.moneda === c.moneda; });
+  llenarSelect($('cc-destino'), nombresDe(destinos));
+  var propia = destinos.filter(function (x) { return c.banco && (x.banco || x.cuenta) === c.banco; })[0];
+  if (propia) $('cc-destino').value = propia.cuenta; // casi siempre vuelve al mismo banco
+  $('cc-fecha').value = datos.hoy;
+  pintarCierre();
+  abrirModal('modal-cerrar-cdt', 'cc-recibido');
+}
+function pintarCierre() {
+  var dif = parsearMonto($('cc-recibido').value) - cdtCerrando.saldo;
+  $('cc-lbl-dif').textContent = dif < 0 ? 'Descuento' : 'Intereses';
+  $('cc-dif').textContent = isNaN(dif) ? '—' : fmtSigno(dif, cdtCerrando.moneda);
+}
+function guardarCierreCDT() {
+  var recibido = parsearMonto($('cc-recibido').value);
+  if (!(recibido > 0)) return toast('Escribe cuánto te devolvió el banco', 'error');
+  if (!$('cc-destino').value) return toast('Elige a qué cuenta llegó', 'error');
+  llamar('cerrarCDT', [{ uid: uidCDT, cuenta: cdtCerrando.cuenta, destino: $('cc-destino').value, recibido: recibido, fecha: $('cc-fecha').value }],
+    function (ok) {
+      if (!ok) return;
+      cerrarModal('modal-cerrar-cdt');
+      if (vistaActual === 'cuenta' && detalle.tipo === 'cuenta') irA('resumen'); // ya no hay nada que ver ahí
+    });
+}
+
 function conectarCuentas() {
-  // Modal de cuadre
-  $('aj-guardar').onclick = guardarAjuste;
-  $('aj-cancelar').onclick = cerrarAjuste;
-  $('modal-ajuste').onclick = function (e) { if (e.target === this) cerrarAjuste(); };
-  $('aj-real').addEventListener('input', function () {
-    formatearMontoEnVivo(this, true);
-    actualizarDifAjuste();
+  $('cd-volver').onclick = cerrarSubvista;
+  conectarOpciones('cd-rangos', 'meses', function (m) {
+    rangoCuenta = Number(m);
+    renderDetalle();
+    guardarPref('rangoCuenta', m);
   });
 
-  // Saldo inicial y edicion de la cuenta (seccion plegada del mismo modal)
-  $('si-toggle').onclick = function () { $('si-bloque').hidden = !$('si-bloque').hidden; };
-  $('si-valor').addEventListener('input', function () { formatearMontoEnVivo(this, true); });
-  $('si-guardar').onclick = guardarSaldoInicial;
-  $('si-eliminar').onclick = eliminarCuentaActual;
+  // Cuadrar (un saldo puede ser negativo; una deuda, tener saldo a favor)
+  $('cu-real').addEventListener('input', function () { formatearMontoEnVivo(this, true); pintarDiferencia(); });
+  $('cu-guardar').onclick = function () { llamarDesde('modal-cuadrar', 'ajustarSaldo', [cuentaCuadrando.cuenta, saldoReal()]); };
 
-  // Modal de cuenta nueva
-  $('nc-cancelar').onclick = cerrarModalCuenta;
-  $('modal-cuenta').onclick = function (e) { if (e.target === this) cerrarModalCuenta(); };
-  $('nc-saldo').addEventListener('input', function () { formatearMontoEnVivo(this, true); });
-  $('nc-guardar').onclick = guardarCuenta;
-  document.querySelectorAll('#nc-tipos .chip').forEach(function (b) {
-    b.onclick = function () { ncTipoSel = b.dataset.nctipo; pintarTipoCuentaNueva(); };
-  });
+  conectarOpciones('cta-tipos', 'tipo', function (t) { ctaTipo = t; pintarTipoCuenta(); });
+  $('cta-producto').onchange = $('cta-moneda').onchange = pintarCamposCDT;
+  $('cta-saldo').addEventListener('input', function () { formatearMontoEnVivo(this, true); });
+  $('cta-guardar').onclick = guardarCuenta;
+  $('cta-ocultar').onclick = function () { llamarDesde('modal-cuenta', 'editarCuenta', [cuentaEditando.cuenta, { cerrada: !cuentaEditando.cerrada }]); };
+  $('cta-eliminar').onclick = function () {
+    var c = cuentaEditando;
+    confirmar('No tiene movimientos, así que no se pierde nada más.', { titulo: '¿Eliminar ' + c.cuenta + '?', aceptar: 'Eliminar', peligro: true },
+      function (si) { if (si) llamarDesde('modal-cuenta', 'eliminarCuenta', [c.cuenta]); });
+  };
 
-  // Subvista de detalle de una cuenta
-  $('cd-volver').onclick = function () { history.back(); };
-  $('cd-registrar').onclick = function () {
-    abrirRegistrar(cuentaDetalle); // preselecciona esta cuenta como origen
-  };
-  $('cd-conciliar').onclick = function () {
-    var c = cuentaPorNombre(cuentaDetalle);
-    if (c) abrirAjuste(c);
-  };
-  $('cd-editar').onclick = function () {
-    var c = cuentaPorNombre(cuentaDetalle);
-    if (c) { abrirAjuste(c); $('si-bloque').hidden = false; }
-  };
-  $('cd-ver-todo').onclick = function () {
-    var n = cuentaDetalle;
-    limpiarFiltros();
-    $('fil-cuenta').value = n;
-    renderHistorial();
-    irA('historial');
-  };
-  document.querySelectorAll('#cd-rangos .chip').forEach(function (b) {
-    b.onclick = function () {
-      rangoCuenta = Number(b.dataset.cdrango);
-      guardarPref('rangoCuenta', rangoCuenta);
-      renderCuentaDetalle();
-    };
-  });
+  $('cdt-origen').onchange = proponerNombreCDT;
+  $('cdt-monto').addEventListener('input', function () { formatearMontoEnVivo(this, false); pintarGanancia(); });
+  ['cdt-tasa', 'cdt-apertura', 'cdt-vence'].forEach(function (id) { $(id).addEventListener('input', pintarGanancia); });
+  $('cdt-guardar').onclick = guardarNuevoCDT;
+  $('cc-recibido').addEventListener('input', function () { formatearMontoEnVivo(this, false); pintarCierre(); });
+  $('cc-guardar').onclick = guardarCierreCDT;
 }
 </script>

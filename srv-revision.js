@@ -65,7 +65,7 @@ function filaConAlgo_(f) {
  * solo mira (otra ejecución está escribiendo).
  *
  *  - Sin ID y completa: recibe el siguiente ID. De paso se normaliza lo que se
- *    entiende sin duda (una fecha 29/12/2026, "nequi " -> "Nequi").
+ *    entiende sin duda (una fecha 29/12/2026, "efectivo " -> "Efectivo").
  *  - Con un ID repetido (pasa al copiar y pegar una fila): la segunda recibe uno
  *    propio. Ya sumaba, así que ningún saldo cambia, pero editarla o borrarla
  *    desde la app tocaba la primera.

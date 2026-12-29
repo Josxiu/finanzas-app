@@ -40,7 +40,7 @@ ${backend}
   google.props.SPREADSHEET_ID = libro.id;
 
   // Para las pruebas: la hoja, los viajes a ella y cómo simular fallos
-  window.simulador = { libro: libro, cuenta: google.cuenta, api: servidor.api, latencia: 250, sinRed: false };
+  window.simulador = { libro: libro, cuenta: google.cuenta, api: servidor.api, latencia: 250, sinRed: false, pierdeRespuesta: false };
 
   function ejecutar(nombre, args, bien, mal) {
     setTimeout(function () {
@@ -50,6 +50,10 @@ ${backend}
         servidor.reiniciar();
         r = servidor.api[nombre].apply(null, JSON.parse(JSON.stringify(args)));
       } catch (e) { return mal && mal(e); }
+      if (window.simulador.pierdeRespuesta) { // escribió, pero la respuesta no llegó
+        window.simulador.pierdeRespuesta = false;
+        return mal && mal(new Error('NetworkError: se perdió la respuesta'));
+      }
       if (bien) bien(JSON.parse(JSON.stringify(r)));
     }, window.simulador.latencia);
   }

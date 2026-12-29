@@ -1,160 +1,136 @@
 <script>
 /* =====================================================================
-   Finanzas App — Estado global, formato de dinero, utilidades, toast, llamada al servidor
-   y render general. Lo cargan todos los demás módulos.
+   Finanzas App — Núcleo: el estado, el formato del dinero, los modales, las
+   llamadas al servidor y la cola sin conexión. Lo usan todos los módulos.
+   Todo lo que se ve sale de `datos`, lo que devuelve getDatos del servidor.
    ===================================================================== */
-
-/* =====================================================================
-   Finanzas App — Lógica del cliente
-   Todo el estado vive en `datos` (lo que devuelve getDatos del servidor).
-   ===================================================================== */
-
-var datos = null;          // última respuesta del servidor
-var tipoSel = 'Gasto';     // tipo elegido en Registrar
-var cuentaSel = '';        // cuenta origen elegida
-var destinoSel = '';       // cuenta destino elegida
-var transferLado = 'origen'; // qué tarjeta del selector de transferencia se está eligiendo
-var catSel = '';           // categoría elegida
-var presupExpandido = false; // Panel: ¿se ven TODOS los presupuestos o solo el top 3?
-var movEditando = null;    // movimiento abierto en el modal
-var cuentaAjustando = null; // cuenta abierta en el modal de ajuste
-var mesAbierto = null;      // mes abierto en el modal de detalle
-var ajusteMesCuenta = null; // cuenta elegida para ajustar dentro de ese mes
-var ajusteMesModo = 'mov';  // 'mov' = movimiento de ajuste | 'si' = editar saldo inicial
-var colorSel = '#1A73E8';   // color elegido en el modal de cuenta nueva
-var ecColorSel = '#1A73E8'; // color elegido al editar una cuenta existente
-var ncMonedaSel = 'COP';    // moneda elegida en el modal de cuenta nueva
-var ecMonedaSel = 'COP';    // moneda elegida al editar una cuenta existente
-var chartDona = null, chartBarras = null;
-/* Rango de las gráficas en meses (1 = solo el mes actual); se recuerda entre
-   sesiones. Es UNO SOLO para toda la app: manda sobre la línea de patrimonio del
-   Panel y sobre las gráficas de Evolución. Hasta v10 había un `rangoEvol` aparte
-   porque la línea de patrimonio estaba duplicada en las dos vistas. */
-var rangoSel = Number(leerPref('rangoGraficas')) || 6;
-if ([1, 3, 6, 12].indexOf(rangoSel) < 0) rangoSel = 6;
-
-// Vistas de las gráficas del Panel (estilo Whisper Money); también se recuerdan
-var vistaBarras = leerPref('vistaBarras') || 'ivg';  // 'ivg' | 'neto'
-if (['ivg', 'neto'].indexOf(vistaBarras) < 0) vistaBarras = 'ivg'; // migra el viejo 'pct'
-var granBarras = leerPref('granBarras') || 'mes';    // 'mes' | 'dia'
-if (['mes', 'dia'].indexOf(granBarras) < 0) granBarras = 'mes';
-var vistaCats = leerPref('vistaCats') || 'dona';     // 'dona' | 'lista'
-if (['dona', 'lista'].indexOf(vistaCats) < 0) vistaCats = 'dona';
-
-// Paleta para gráficas y cuentas nuevas (incluye los colores de las 5 actuales)
-var PALETA = ['#1A73E8', '#DA0081', '#F9AB00', '#188038', '#820AD1',
-              '#C5221F', '#12B5CB', '#FF6D01', '#FDDA24', '#9AA0A6'];
+var datos = null;
 
 var $ = function (id) { return document.getElementById(id); };
 
-// ------------------------------------------------ Formato colombiano
-/** 44404 -> "44.404" ; 44404.5 -> "44.404,50" (sin el signo $). */
-function montoATexto(n) {
-  var opciones = (Math.round(n * 100) % 100 === 0)
-    ? { maximumFractionDigits: 0 }
-    : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
-  return Number(n).toLocaleString('es-CO', opciones);
+/**
+ * Crea un elemento. `contenido` es un texto o una lista de hijos (los null se
+ * saltan). El texto va SIEMPRE como textContent: los nombres vienen de una hoja
+ * que se puede editar a mano, y como HTML podrían traer código.
+ */
+function nodo(etiqueta, clase, contenido) {
+  var n = document.createElement(etiqueta);
+  if (clase) n.className = clase;
+  if (etiqueta === 'button') n.type = 'button'; // dentro de un form, sin esto lo enviaría
+  if (Array.isArray(contenido)) contenido.forEach(function (h) { if (h) n.appendChild(h); });
+  else if (contenido !== undefined && contenido !== null) n.textContent = contenido;
+  return n;
 }
-/* ---------- Dinero (v9): una sola capa de formato -----------------------
-   Dos casos, según de dónde viene el número:
-     fmtBase(nCOP): monto CONSOLIDADO (el backend lo da en COP). Se muestra en
-       la moneda base dividiendo por su tasa. Lo usan patrimonio, resúmenes,
-       tablas y gráficas.
-     fmtNativo(n, moneda): monto en SU moneda (saldo de una cuenta, valor de un
-       movimiento). Se muestra tal cual, con su código si no es la base.
-   `conCodigo` añade el código de moneda en gris (solo en lugares clave). */
+/** Icono del sprite de index.html, como nodo. */
+function icono(nombre) {
+  var n = document.createElement('span');
+  n.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-' + nombre + '"/></svg>';
+  return n.firstChild;
+}
+/** Vacía `cont` y le pone esos hijos. */
+function pintarEn(cont, hijos) {
+  cont.textContent = '';
+  hijos.forEach(function (h) { if (h) cont.appendChild(h); });
+}
+/** El elegido de un grupo: la clase que lo pinta y el aria que lo anuncia, juntos. */
+function marcarActivo(btn, activo) {
+  btn.classList.toggle('activa', !!activo);
+  btn.setAttribute('aria-pressed', activo ? 'true' : 'false');
+}
+/** Conecta un grupo de botones que llevan su valor en data-<dato>. */
+function conectarOpciones(idCont, dato, alElegir) {
+  $(idCont).querySelectorAll('[data-' + dato + ']').forEach(function (b) {
+    b.onclick = function () { alElegir(b.dataset[dato]); };
+  });
+}
+function marcarOpcion(idCont, dato, valor) {
+  $(idCont).querySelectorAll('[data-' + dato + ']').forEach(function (b) {
+    marcarActivo(b, b.dataset[dato] === String(valor));
+  });
+}
+
+// ------------------------------------------------ Dinero
+/* Dos casos, según de dónde viene el número:
+     fmtBase(nCOP)          consolidado (el servidor lo da en COP): se muestra en
+                            la moneda base.
+     fmtNativo(n, moneda)   en SU moneda: el saldo de una cuenta, un movimiento. */
 var monedaBase = 'COP';
 
 var INFO_MONEDA = {
   COP: { simbolo: '$', dec: 0 }, USD: { simbolo: 'US$', dec: 2 }, EUR: { simbolo: '€', dec: 2 },
   GBP: { simbolo: '£', dec: 2 }, BRL: { simbolo: 'R$', dec: 2 }, MXN: { simbolo: 'MX$', dec: 2 },
-  ARS: { simbolo: 'AR$', dec: 2 }, CLP: { simbolo: '$', dec: 0 }, PEN: { simbolo: 'S/', dec: 2 },
+  ARS: { simbolo: 'AR$', dec: 2 }, CLP: { simbolo: 'CL$', dec: 0 }, PEN: { simbolo: 'S/', dec: 2 },
   CAD: { simbolo: 'CA$', dec: 2 }, CHF: { simbolo: 'CHF', dec: 2 }, JPY: { simbolo: '¥', dec: 0 }
 };
-function infoMoneda(m) { return INFO_MONEDA[m] || { simbolo: (m || '') + ' ', dec: 2 }; }
+var MONEDAS_UI = Object.keys(INFO_MONEDA);
+function infoMoneda(m) { return INFO_MONEDA[m] || { simbolo: m || '$', dec: 2 }; }
 function simboloDe(moneda) { return infoMoneda(moneda).simbolo; }
 
-/** Número con miles es-CO. dec=0 = enteros salvo que haya centavos reales. */
+/** 44404 -> "44.404" ; 44404.5 -> "44.404,50". Para rellenar campos. */
+function montoATexto(n) { return numeroMoneda(n, 0); }
+
+/** Número con miles es-CO. dec = 0: enteros, salvo que haya centavos de verdad. */
 function numeroMoneda(n, dec) {
   n = Number(n);
-  if (!isFinite(n)) n = 0; // evita mostrar "NaN" si una tasa o cálculo se rompe
-  if (dec === 0) {
-    return (Math.round(n * 100) % 100 === 0)
-      ? Number(n).toLocaleString('es-CO', { maximumFractionDigits: 0 })
-      : Number(n).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-  return Number(n).toLocaleString('es-CO', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  if (!isFinite(n)) n = 0; // que una tasa rota no pinte "NaN"
+  if (dec === 0 && Math.round(n * 100) % 100 !== 0) dec = 2;
+  return n.toLocaleString('es-CO', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
-
-/** El código de moneda en gris pequeño (para las cifras clave). */
-function conCodigoBase(txt, moneda) {
-  return txt + '<span class="cod-moneda">' + moneda + '</span>';
+/** "$ 1.500", "−$ 80", "US$ 12,50". */
+function fmtNativo(n, moneda) {
+  var inf = infoMoneda(moneda || 'COP');
+  n = Number(n);
+  if (Math.abs(n) < 0.005) n = 0; // los flotantes dejan un "−$ 0"
+  return (n < 0 ? '−' : '') + inf.simbolo + '\u00a0' + numeroMoneda(Math.abs(n), inf.dec);
 }
+/** Con el + delante cuando entra plata: el color solo no basta para saberlo. */
+function fmtSigno(n, moneda) { return (n >= 0.005 ? '+' : '') + fmtNativo(n, moneda); }
 
-/** Monto en su propia moneda. `conCodigo`: HTML con el código (solo si ≠ base). */
-function fmtNativo(n, moneda, conCodigo) {
-  moneda = moneda || 'COP';
-  var inf = infoMoneda(moneda);
-  var txt = inf.simbolo + ' ' + numeroMoneda(n, inf.dec);
-  if (conCodigo === 'html') return conCodigoBase(txt, moneda); // siempre el código, en HTML
-  if (conCodigo && moneda !== monedaBase) txt += ' ' + moneda;
-  return txt;
-}
-
-/** Tasa de la moneda base a COP (1 si es COP, o si la base perdió su tasa). */
+/** Cuántos COP vale la moneda base (1 si es COP, o si se quedó sin tasa). */
 function tasaBase() {
   if (monedaBase === 'COP') return 1;
   var t = (datos && datos.tasas || {})[monedaBase];
-  return (t && t.tasa > 0) ? t.tasa : 1;
+  return t && t.tasa > 0 ? t.tasa : 1;
 }
+function aBase(nCOP) { return nCOP / tasaBase(); }
+/** Lo consolidado va sin centavos en pesos: "$ 15.483.910,37" no dice más. */
+function redondoBase(nCOP) { return infoMoneda(monedaBase).dec ? aBase(nCOP) : Math.round(aBase(nCOP)); }
+function fmtBase(nCOP) { return fmtNativo(redondoBase(nCOP), monedaBase); }
+function fmtBaseSigno(nCOP) { return fmtSigno(redondoBase(nCOP), monedaBase); }
 
-/** Monto consolidado (en COP) mostrado en la moneda base. */
-function fmtBase(nCOP, conCodigo) {
-  return fmtNativo(nCOP / tasaBase(), monedaBase, conCodigo);
-}
+// ------------------------------------------------ Cuentas
 function cuentaPorNombre(n) {
   return datos ? (datos.cuentas.filter(function (c) { return c.cuenta === n; })[0] || null) : null;
 }
+function monedaDe(nombre) { var c = cuentaPorNombre(nombre); return c ? c.moneda || 'COP' : 'COP'; }
+function tasaDe(nombre) { var c = cuentaPorNombre(nombre); return c && c.tasa !== undefined ? c.tasa : 1; }
 
-/**
- * Texto del equivalente en la MONEDA BASE de una cuenta que está en otra moneda.
- * Respeta el mismo signo que la línea principal: una deuda se muestra en
- * positivo ("debes"), así que su equivalente también (si no, salía "≈ $ -80.000").
- * Devuelve '' si la cuenta ya está en la base, y avisa si no hay tasa.
- */
-function textoEquivalente(c, conTasa) {
-  if (c.moneda === monedaBase) return '';
-  // Solo las monedas foráneas (no COP) tienen tasa propia que pueda faltar
+/** Las cerradas (un CDT que terminó) no se ofrecen, salvo que les quede plata. */
+function seUsa(c) { return !c.cerrada || Math.abs(c.saldo) >= 0.01; }
+function esDeuda(c) { return c.tipo === 'Deuda'; }
+function cuentasActivas() { return datos.cuentas.filter(function (c) { return !esDeuda(c) && seUsa(c); }); }
+function cuentasDeuda() { return datos.cuentas.filter(function (c) { return esDeuda(c) && seUsa(c); }); }
+
+/** ¿La cuenta está en una moneda de la que no hay tasa? Entonces no suma. */
+function sinTasa(c) {
+  if (c.moneda === 'COP') return false;
   var t = (datos.tasas || {})[c.moneda] || {};
-  if (c.moneda !== 'COP' && (t.sinTasa || !(t.tasa > 0))) {
-    return '⚠ Sin tasa de ' + c.moneda + ': no está sumando al patrimonio (Google Finance aún no responde)';
-  }
-  var esDeudaEnRojo = (c.tipo === 'Deuda' && c.saldo <= 0);
-  var valorCOP = esDeudaEnRojo ? -c.saldoCOP : c.saldoCOP;
-  var txt = '≈ ' + fmtBase(Math.round(valorCOP));
-  // La tasa se expresa en la base: 1 [moneda] = [base] (rate/tasaBase)
-  if (conTasa && c.moneda !== 'COP') {
-    txt += ' · 1 ' + c.moneda + ' = ' + fmtNativo(t.tasa / tasaBase(), monedaBase);
-    txt += notaTasaGuardada(t);
-  }
-  return txt;
-}
-/** Moneda de una cuenta por nombre ('COP' si no está). */
-function monedaDe(nombre) {
-  var c = cuentaPorNombre(nombre);
-  return c ? (c.moneda || 'COP') : 'COP';
-}
-/** Tasa a COP de una cuenta (1 para COP). */
-function tasaDe(nombre) {
-  var c = cuentaPorNombre(nombre);
-  return c && c.tasa !== undefined ? c.tasa : 1;
-}
-/** '#RRGGBB' + alfa -> 'rgba(r,g,b,a)' (para degradados de las gráficas). */
-function hexA(hex, a) {
-  var r = parseInt(hex.substring(1, 3), 16), g = parseInt(hex.substring(3, 5), 16), b = parseInt(hex.substring(5, 7), 16);
-  return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  return !!t.sinTasa || !(t.tasa > 0);
 }
 
+/** El cuadrito con la inicial de la cuenta, en su color. */
+function inicialDe(el, nombre, color) {
+  var hex = /^#[0-9A-Fa-f]{6}$/.test(color || '') ? color : '#64748B';
+  var rgb = [1, 3, 5].map(function (i) { return parseInt(hex.substring(i, i + 2), 16); });
+  el.textContent = (nombre.trim().charAt(0) || '·').toUpperCase();
+  el.style.background = hex;
+  // Letra oscura sobre los colores claros (amarillos), blanca sobre el resto
+  el.style.color = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 > 150 ? '#14171c' : '#fff';
+  return el;
+}
+function inicial(nombre, color) { return inicialDe(nodo('span', 'inicial'), nombre, color); }
+
+// ------------------------------------------------ Escribir montos y fechas
 /* Convierte lo escrito en el campo de monto a Number.
    Acepta "12500", "12.500", "12500,50", "12.500,50" y negativos. */
 function parsearMonto(txt) {
@@ -298,18 +274,26 @@ function formatearExpresionEnVivo(inp) {
   inp.setSelectionRange(nuevaPos, nuevaPos);
 }
 
+var MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-function nombreMes(yyyymm) {
+/** 'diciembre' (con el año solo si no es el de hoy: 'diciembre 2025'). */
+function mesLargo(yyyymm) {
   var p = yyyymm.split('-');
-  return MESES[Number(p[1]) - 1] + ' ' + p[0];
+  var esteAnio = datos && datos.hoy.substring(0, 4) === p[0];
+  return MESES_LARGOS[Number(p[1]) - 1] + (esteAnio ? '' : ' ' + p[0]);
 }
+function mayuscula(t) { return t.charAt(0).toUpperCase() + t.substring(1); }
+/** '2027-01-03' -> '3 ene' */
+function diaMes(iso) { return Number(iso.substring(8, 10)) + ' ' + MESES[Number(iso.substring(5, 7)) - 1]; }
+/** Días de una fecha ISO a otra (negativo si `b` es antes). */
+function diasEntre(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }
 function fechaBonita(iso) {
   var hoy = datos ? datos.hoy : '';
   if (iso === hoy) return 'Hoy';
   var p = iso.split('-');
   var ayer = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + 1, 12);
   var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12);
-  if (hoy && Utilities_fmt(ayer) === hoy) return 'Ayer';
+  if (hoy && isoDe(ayer) === hoy) return 'Ayer';
   var dias = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   return dias[d.getDay()] + ' ' + Number(p[2]) + ' ' + MESES[Number(p[1]) - 1];
 }
@@ -323,227 +307,293 @@ function notaTasaGuardada(t) {
   var p = t.fecha.split('-');
   return ' (tasa del ' + Number(p[2]) + ' ' + MESES[Number(p[1]) - 1] + ')';
 }
-function Utilities_fmt(d) { // yyyy-mm-dd de un Date local
+function isoDe(d) { // yyyy-mm-dd de un Date local
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
-// ------------------------------------------------ Toast y carga
+// ------------------------------------------------ Mensajes y modales
 var toastTimer = null;
 function toast(msg, tipo) {
   var t = $('toast');
   t.textContent = msg;
   t.className = 'toast ' + (tipo || '');
-  // Los errores se anuncian de inmediato (assertive); el resto, sin interrumpir.
+  // Los errores se anuncian de inmediato; el resto, sin interrumpir
   t.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
   t.setAttribute('aria-live', tipo === 'error' ? 'assertive' : 'polite');
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.hidden = true; }, 3200);
+  toastTimer = setTimeout(function () { t.hidden = true; }, tipo === 'error' ? 6000 : 3200);
 }
-function cargando(v) { $('cargando').style.display = v ? 'flex' : 'none'; }
+function cargando(v) { $('cargando').hidden = !v; }
 
-// ------------------------------------------------ Comunicación con Apps Script
-var MENSAJES_OK = {
-  agregarMovimiento: 'Movimiento guardado',
-  editarMovimiento: 'Cambios guardados',
-  borrarMovimiento: 'Movimiento borrado',
-  ajustarSaldo: 'Cuenta cuadrada',
-  editarCuenta: 'Saldo inicial actualizado',
-  ajustarInicioMes: 'Inicio de mes ajustado',
-  agregarCuenta: 'Cuenta creada',
-  eliminarCuenta: 'Cuenta eliminada',
-  agregarCategoria: 'Categoría creada',
-  eliminarCategoria: 'Categoría eliminada',
-  editarCategoria: 'Categoría actualizada',
-  reordenarCuentas: 'Orden guardado',
-  guardarPresupuesto: 'Presupuestos actualizados'
-};
-
-/** SVG de un icono del sprite (para armar botones por JS). */
-function icono(nombre, mini) {
-  return '<svg class="ic' + (mini ? ' ic-mini' : '') + '"><use href="#i-' + nombre + '"/></svg>';
+var focoAntes = null; // a dónde vuelve el foco al cerrar el modal
+function abrirModal(id, idFoco) {
+  if (!modalAbierto()) focoAntes = document.activeElement;
+  $(id).hidden = false;
+  $(id).firstElementChild.scrollTop = 0;
+  // En el celular no se enfoca un campo: el teclado taparía medio modal
+  var foco = idFoco && esEscritorio() ? $(idFoco) : null;
+  if (!foco) { foco = $(id).firstElementChild; foco.tabIndex = -1; foco.style.outline = 'none'; }
+  foco.focus();
 }
-
-/**
- * Marca un botón como elegido: la clase que lo pinta y el `aria-pressed` que lo
- * anuncia, siempre juntos. Están en la misma función a propósito: cuando eran
- * dos líneas sueltas, el aria se olvidaba y un lector de pantalla no tenía forma
- * de saber cuál de los chips estaba seleccionado.
- */
-function marcarActivo(btn, activo) {
-  btn.classList.toggle('activa', !!activo);
-  btn.setAttribute('aria-pressed', activo ? 'true' : 'false');
+function cerrarModal(id) {
+  if ($(id).hidden) return;
+  $(id).hidden = true;
+  if (id === 'modal-pregunta') responderPregunta(false);
+  if (!modalAbierto() && focoAntes && focoAntes.isConnected) focoAntes.focus();
+}
+/** El modal de encima (el último de los abiertos), o null. */
+function modalAbierto() {
+  var abiertos = [].filter.call(document.querySelectorAll('.modal-fondo'), function (m) { return !m.hidden; });
+  return abiertos[abiertos.length - 1] || null;
 }
 
-/** Minúsculas y sin tildes: así "cafe" encuentra "Café" y viceversa. */
-function normalizarTexto(t) {
-  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-}
-
-/**
- * Rellena un <select> conservando lo que estuviera elegido (si sigue existiendo).
- * La usan el Historial, Ajustes y los modales de edición.
- */
-function llenarSelect(sel, valores, textoTodos, fmt) {
-  var actual = sel.value;
-  sel.innerHTML = '<option value="">' + textoTodos + '</option>';
-  valores.forEach(function (v) {
-    var o = document.createElement('option');
-    o.value = v;
-    o.textContent = fmt ? fmt(v) : v;
-    sel.appendChild(o);
-  });
-  sel.value = actual; // conserva el filtro si sigue existiendo
-}
-
-/* ------------------------------------------------ Preguntar (confirm/prompt)
-   Los diálogos nativos del navegador se ven como ventanas grises del sistema,
-   ajenas al diseño, y dentro del iframe de Apps Script quedan aún peor. Estos
-   dos helpers usan el modal propio; el callback recibe la respuesta (null =
-   canceló), así que se llaman con función en vez de leerse en línea. */
 var preguntaCb = null;
-
-/** Confirmación: cb(true) si acepta, cb(false) si cancela. */
+/** Pregunta y llama a cb(true) si aceptó o cb(false) si no. */
 function confirmar(texto, opciones, cb) {
-  if (typeof opciones === 'function') { cb = opciones; opciones = {}; }
-  opciones = opciones || {};
-  $('pregunta-titulo').textContent = opciones.titulo || '¿Seguro?';
+  $('pregunta-titulo').textContent = opciones.titulo;
   $('pregunta-texto').textContent = texto;
-  $('pregunta-campo').hidden = true;
-  $('pregunta-input').value = '';
   $('pregunta-ok').textContent = opciones.aceptar || 'Aceptar';
-  $('pregunta-ok').className = 'btn-principal compacto' + (opciones.peligro ? ' peligro' : '');
-  preguntaCb = function (valor) { cb(valor !== null); };
-  $('modal-pregunta').hidden = false;
-  $('pregunta-ok').focus();
-}
-
-/** Pide un texto: cb(valor) o cb(null) si cancela. */
-function pedirTexto(texto, opciones, cb) {
-  if (typeof opciones === 'function') { cb = opciones; opciones = {}; }
-  opciones = opciones || {};
-  $('pregunta-titulo').textContent = opciones.titulo || 'Escribe un valor';
-  $('pregunta-texto').textContent = texto;
-  $('pregunta-campo').hidden = false;
-  $('pregunta-etiqueta').textContent = opciones.etiqueta || 'Valor';
-  var inp = $('pregunta-input');
-  inp.value = opciones.valor || '';
-  inp.inputMode = opciones.numerico ? 'decimal' : 'text';
-  $('pregunta-ok').textContent = opciones.aceptar || 'Guardar';
-  $('pregunta-ok').className = 'btn-principal compacto';
+  $('pregunta-ok').className = 'btn' + (opciones.peligro ? ' peligro' : '');
   preguntaCb = cb;
-  $('modal-pregunta').hidden = false;
-  inp.focus();
-  inp.select();
+  abrirModal('modal-pregunta', 'pregunta-ok');
 }
-
-/** ¿Hay algún modal abierto? (Escape tiene que cerrar el de encima, no la vista.) */
-function hayModalAbierto() {
-  return [].some.call(document.querySelectorAll('.modal-fondo'), function (m) {
-    return !m.hidden;
-  });
-}
-
-function cerrarPregunta(valor) {
-  if ($('modal-pregunta').hidden) return;
-  $('modal-pregunta').hidden = true;
+function responderPregunta(si) {
   var cb = preguntaCb;
   preguntaCb = null;
-  if (cb) cb(valor);
+  $('modal-pregunta').hidden = true;
+  if (cb) cb(si);
 }
 
-/** Cuentas separadas por tipo (las deudas viven aparte en el Panel). */
-function cuentasActivas() { return datos.cuentas.filter(function (c) { return c.tipo !== 'Deuda'; }); }
-function cuentasDeuda() { return datos.cuentas.filter(function (c) { return c.tipo === 'Deuda'; }); }
+/** Modal con una lista: `opciones` = [{ titulo, sub, icono, alTocar }]. */
+function abrirLista(titulo, texto, opciones) {
+  $('ml-titulo').textContent = titulo;
+  $('ml-texto').textContent = texto || '';
+  pintarEn($('ml-lista'), opciones.map(function (o) {
+    var f = nodo(o.alTocar ? 'button' : 'div', 'fila', [
+      o.icono ? icono(o.icono) : null,
+      nodo('span', 'txt', [nodo('b', '', o.titulo), o.sub ? nodo('small', '', o.sub) : null])
+    ]);
+    if (o.alTocar) f.onclick = function () { cerrarModal('modal-lista'); o.alTocar(); };
+    return f;
+  }));
+  abrirModal('modal-lista');
+}
 
-/* `args` es siempre un array. `alTerminar(ok)` corre tanto si funcionó como si
-   falló: quien llama decide qué limpiar o rehabilitar según el resultado. */
+/** Rellena un <select>: `valores` son textos o pares [valor, texto]. Conserva lo elegido. */
+function llenarSelect(sel, valores, textoVacio) {
+  var actual = sel.value;
+  sel.textContent = '';
+  var todos = valores.map(function (v) { return Array.isArray(v) ? v : [v, v]; });
+  if (textoVacio !== undefined) todos.unshift(['', textoVacio]);
+  todos.forEach(function (v) {
+    var o = nodo('option', '', v[1]);
+    o.value = v[0];
+    sel.appendChild(o);
+  });
+  if (todos.some(function (v) { return v[0] === actual; })) sel.value = actual;
+}
+function nombresDe(cuentas) { return cuentas.map(function (c) { return c.cuenta; }); }
+
+/** Minúsculas y sin tildes: así "cafe" encuentra "Café". */
+function normalizarTexto(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+// ------------------------------------------------ Hablar con el servidor
+var MENSAJES_OK = {
+  agregarMovimiento: 'Movimiento guardado', editarMovimiento: 'Cambios guardados', borrarMovimiento: 'Movimiento borrado',
+  ajustarSaldo: 'Cuenta cuadrada', ajustarInicioMes: 'Inicio del mes ajustado',
+  agregarCuenta: 'Cuenta creada', editarCuenta: 'Cuenta actualizada', eliminarCuenta: 'Cuenta eliminada', reordenarCuentas: 'Orden guardado',
+  abrirCDT: 'CDT abierto', cerrarCDT: 'CDT cerrado',
+  agregarCategoria: 'Categoría creada', editarCategoria: 'Categoría actualizada', eliminarCategoria: 'Categoría eliminada',
+  guardarPresupuesto: 'Tope guardado', guardarRecurrente: 'Guardado', eliminarRecurrente: 'Eliminado'
+};
+
+/* Cada escritura cambia este número al empezar y al terminar. Si una LECTURA
+   salió antes, trae datos de antes del cambio: se descarta en vez de pisarlo. */
+var escrituras = 0;
+
+/** Reemplaza `datos` por lo que respondió el servidor y repinta. */
+function recibirDatos(resp) {
+  datos = resp;
+  guardarCacheDatos(resp); // para pintar al instante la próxima vez
+  renderTodo();
+}
+function textoError(err, porDefecto) { return (err && err.message) || porDefecto || 'No hubo respuesta. Intenta de nuevo.'; }
+
+/** ¿Falló la conexión, o el servidor respondió que no? */
+function esFalloDeRed(err) {
+  return !hayRed() || !err || /NetworkError|HTTP 0\b/i.test((err.name || '') + ' ' + (err.message || ''));
+}
+
+/** Llama a una función del servidor que escribe. `alTerminar(ok)` corre siempre. */
 function llamar(fn, args, alTerminar) {
+  escrituras++;
   cargando(true);
   var r = google.script.run
     .withSuccessHandler(function (resp) {
-      datos = resp;
+      escrituras++;
       cargando(false);
-      renderTodo();
-      if (MENSAJES_OK[fn]) toast(MENSAJES_OK[fn], 'exito');
+      recibirDatos(resp);
+      if (MENSAJES_OK[fn]) toast(MENSAJES_OK[fn]);
       if (alTerminar) alTerminar(true);
     })
     .withFailureHandler(function (err) {
+      escrituras++;
       cargando(false);
-      toast(err && err.message ? err.message : 'Error de conexión', 'error');
+      toast(esFalloDeRed(err) ? 'Sin conexión: no se guardó. Intenta de nuevo.' : textoError(err), 'error');
       if (alTerminar) alTerminar(false);
     });
   r[fn].apply(r, args);
 }
-function cargarDatos(silencioso, forzar) {
-  if (!silencioso) cargando(true);
+/** Igual, desde un modal: se cierra solo si salió bien, para no perder lo escrito. */
+function llamarDesde(idModal, fn, args) {
+  llamar(fn, args, function (ok) { if (ok) cerrarModal(idModal); });
+}
+
+/** Trae los datos. forzar = true ignora la caché del servidor. */
+function cargarDatos(forzar) {
+  var al = escrituras;
+  $('btn-refrescar').classList.add('girando');
   google.script.run
     .withSuccessHandler(function (resp) {
-      datos = resp;
-      guardarCacheDatos(resp); // para pintar al instante la próxima vez
-      cargando(false);
-      ocultarAvisoCache();
-      renderTodo();
-      procesarCola(); // si quedó algo pendiente de subir, aprovechar que hay red
+      $('btn-refrescar').classList.remove('girando');
+      var primera = !datos;
+      if (al === escrituras) recibirDatos(resp);
+      if (primera) seguirHash(); // el enlace puede traer una cuenta o un grupo de Ajustes
+      procesarCola(); // hay red: subir lo que haya quedado
     })
     .withFailureHandler(function (err) {
-      cargando(false);
-      // Sin conexión no es un error que valga la pena gritar si ya se está
-      // mostrando el último estado guardado: el chip del header lo dice mejor.
-      if (!hayRed() && datos) pintarEstadoRed();
-      else toast(err && err.message ? err.message : 'No pude cargar los datos', 'error');
+      $('btn-refrescar').classList.remove('girando');
+      // Sin señal y con los datos guardados a la vista, basta el aviso de arriba
+      if (datos && esFalloDeRed(err)) pintarEstadoRed(true);
+      else toast(textoError(err, 'No pude cargar los datos'), 'error');
     })
-    // forzar=true ignora el caché del servidor (botón ⟳ y "volver a la app");
-    // la primera carga no lo pasa, así que puede usar caché si está activado.
     .getDatos(forzar);
 }
 
 /* =====================================================================
-   MODO SIN CONEXIÓN (resiliente)
-   La app vive dentro de Apps Script, así que NO puede abrirse sin internet
-   (un Service Worker tendría que servirse como archivo aparte del mismo
-   origen, y HtmlService sirve un solo archivo). Lo que sí se cubre es el
-   caso real: se cae la señal con la app abierta.
-     - Lo que registres queda en una COLA en el teléfono y se sube solo al
-       volver la conexión. Cada uno lleva un `uid` para que reintentar nunca
-       duplique el gasto (el servidor reconoce los que ya escribió).
-     - El último estado recibido se guarda para pintarlo al instante.
+   SIN CONEXIÓN
+   La app vive dentro de Apps Script, así que abrirla siempre necesita internet.
+   Lo que sí se cubre es que se caiga la señal con la app abierta: lo que se
+   registre queda en una COLA en el navegador y se sube solo. Cada movimiento
+   lleva un `uid`, para que reintentar nunca lo duplique.
+   Solo se encolan ALTAS: editar, borrar o cuadrar dependen de saldos que pueden
+   haber cambiado mientras tanto.
    ===================================================================== */
 var CLAVE_COLA = 'colaPendientes';
 var CLAVE_CACHE = 'ultimosDatos';
 var subiendoCola = false;
 
 function hayRed() { return navigator.onLine !== false; }
-
 function leerCola() {
-  try { return JSON.parse(localStorage.getItem(CLAVE_COLA)) || []; }
-  catch (e) { return []; }
+  try { return JSON.parse(leerPref(CLAVE_COLA)) || []; } catch (e) { return []; }
 }
 function guardarCola(cola) {
-  try { localStorage.setItem(CLAVE_COLA, JSON.stringify(cola)); } catch (e) { /* sin espacio */ }
+  guardarPref(CLAVE_COLA, JSON.stringify(cola));
   pintarEstadoRed();
 }
-/** Identificador único del movimiento, para que el reintento no duplique. */
-function nuevoUid() {
-  return 'u' + Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
+function nuevoUid() { return 'u' + Date.now().toString(36) + Math.random().toString(36).substring(2, 8); }
+function encolarMovimiento(mov) {
+  guardarCola(leerCola().concat(mov));
+  // Si el navegador no deja guardar (almacenamiento bloqueado), hay que saberlo
+  return leerCola().some(function (m) { return m.uid === mov.uid; });
+}
+function sacarDeCola(uid) { guardarCola(leerCola().filter(function (m) { return m.uid !== uid; })); }
+
+/**
+ * Sube lo pendiente, de a uno y en orden. Lo que el servidor rechace (p. ej. se
+ * borró la cuenta) NO se pierde: queda en la cola con el motivo, y desde el
+ * aviso de arriba la persona decide si lo reintenta o lo descarta.
+ */
+function procesarCola() {
+  if (subiendoCola || !hayRed()) return pintarEstadoRed();
+  var porSubir = leerCola().map(function (m) { return m.uid; });
+  if (!porSubir.length) return pintarEstadoRed();
+  subiendoCola = true;
+  escrituras++;
+  pintarEstadoRed();
+  var subidos = 0;
+
+  var terminar = function () {
+    subiendoCola = false;
+    escrituras++;
+    pintarEstadoRed();
+    if (datos) renderTodo();
+    if (subidos) toast(subidos === 1 ? 'Se subió el movimiento pendiente' : 'Se subieron los ' + subidos + ' movimientos pendientes');
+  };
+  var siguiente = function () {
+    var uid = porSubir.shift();
+    if (!uid) return terminar();
+    var mov = leerCola().filter(function (m) { return m.uid === uid; })[0];
+    if (!mov) return siguiente();
+    google.script.run
+      .withSuccessHandler(function (resp) {
+        subidos++;
+        sacarDeCola(uid);
+        recibirDatos(resp);
+        siguiente();
+      })
+      .withFailureHandler(function (err) {
+        if (esFalloDeRed(err)) return terminar(); // se queda para el próximo intento
+        guardarCola(leerCola().map(function (m) {
+          if (m.uid === uid) m.motivo = textoError(err);
+          return m;
+        }));
+        siguiente();
+      })
+      .agregarMovimiento(mov);
+  };
+  siguiente();
 }
 
-/** Guarda el último getDatos para pintarlo al instante en la próxima apertura. */
+/** Qué hay pendiente, y qué hacer con cada uno. */
+function abrirPendientes() {
+  var cola = leerCola();
+  if (!cola.length) return toast(hayRed() ? 'Todo está al día' : 'Sin conexión: lo que registres se guarda aquí y se sube solo');
+  var filas = cola.map(function (m) {
+    return {
+      titulo: (m.descripcion || m.categoria || m.tipo) + ' · ' + fmtNativo(m.valor, monedaDe(m.cuenta)),
+      sub: m.motivo ? 'No se pudo subir: ' + m.motivo + ' Toca para descartarlo.' : 'Por subir. Toca para descartarlo.',
+      alTocar: function () {
+        confirmar('No se va a registrar en ninguna parte.', { titulo: '¿Descartar este movimiento?', aceptar: 'Descartar', peligro: true },
+          function (si) { if (si) { sacarDeCola(m.uid); if (datos) renderTodo(); } });
+      }
+    };
+  });
+  if (hayRed()) filas.unshift({ titulo: 'Intentar ahora', icono: 'subir', alTocar: procesarCola });
+  abrirLista('Por subir', 'Están guardados en este navegador. Aún no cuentan en los saldos.', filas);
+}
+
+/** El aviso de arriba: sin conexión, o cosas por subir. */
+function pintarEstadoRed(sinRespuesta) {
+  var n = leerCola().length;
+  var texto = '';
+  if (n) texto = subiendoCola ? 'Subiendo' : n + ' por subir';
+  else if (!hayRed() || sinRespuesta) texto = 'Sin conexión';
+  var chip = $('chip-red');
+  chip.hidden = !texto;
+  chip.classList.toggle('subiendo', subiendoCola);
+  pintarEn(chip, texto ? [icono(n ? 'subir' : 'sin-red'), nodo('span', '', texto)] : []);
+}
+
+/** Guarda el último getDatos, para pintarlo al instante en la próxima apertura. */
 function guardarCacheDatos(d) {
   try { localStorage.setItem(CLAVE_CACHE, JSON.stringify({ cuando: Date.now(), datos: d })); }
   catch (e) {
-    // No cabe: se BORRA la copia vieja (no solo se deja de actualizar). Si se
-    // quedaba, llenaba el almacenamiento y hacía fallar el guardado de las
-    // preferencias (el tema no cambiaba). La app funciona igual sin caché.
-    try { localStorage.removeItem(CLAVE_CACHE); } catch (e2) { /* nada que hacer */ }
+    // No cabe: se borra la copia vieja, que si no llena el almacenamiento y
+    // hace fallar las preferencias
+    try { localStorage.removeItem(CLAVE_CACHE); } catch (e2) { /* bloqueado: sin caché */ }
   }
+}
+function leerCacheDatos() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CACHE)); } catch (e) { return null; }
 }
 
 /**
- * Preferencias del navegador (tema, última cuenta, vistas de gráficas…).
- * Nunca lanzan: localStorage puede estar bloqueado o LLENO (la copia de los
- * datos ocupa casi todo). Si no cabe, la preferencia gana: se suelta la copia
- * de los datos, que se vuelve a crear sola en la próxima carga.
+ * Preferencias del navegador. Nunca lanzan: localStorage puede estar bloqueado
+ * o LLENO. Si no cabe, se suelta la copia de los datos, que se vuelve a crear sola.
  */
 function leerPref(clave) {
   try { return localStorage.getItem(clave); } catch (e) { return null; }
@@ -552,155 +602,35 @@ function guardarPref(clave, valor) {
   try { localStorage.setItem(clave, valor); return; } catch (e) { /* lleno o bloqueado */ }
   try {
     localStorage.removeItem(CLAVE_CACHE);
-    guardarPref(clave, valor);
-  } catch (e) { /* bloqueado: la preferencia dura solo esta sesión */ }
-}
-function leerCacheDatos() {
-  try { return JSON.parse(localStorage.getItem(CLAVE_CACHE)); } catch (e) { return null; }
+    localStorage.setItem(clave, valor);
+  } catch (e) { /* bloqueado: dura solo esta sesión */ }
 }
 
-/** Chip del header: sin conexión y/o pendientes por subir. */
-function pintarEstadoRed() {
-  var chip = $('chip-red');
-  if (!chip) return;
-  var n = leerCola().length;
-  var sinRed = !hayRed();
-  if (!n && !sinRed) { chip.hidden = true; chip.innerHTML = ''; return; }
-
-  chip.hidden = false;
-  chip.classList.toggle('subiendo', subiendoCola);
-  if (n) {
-    chip.innerHTML = icono('nube-subir') + (subiendoCola ? 'Subiendo…' : n + ' por subir');
-    chip.title = subiendoCola
-      ? 'Subiendo lo que quedó pendiente'
-      : n + (n === 1 ? ' movimiento guardado en el teléfono' : ' movimientos guardados en el teléfono') +
-        ' — se suben solos al volver la conexión (toca para intentar ahora)';
-  } else {
-    chip.innerHTML = icono('sin-red') + 'Sin conexión';
-    chip.title = 'Sin conexión: lo que registres queda guardado y se sube al reconectar';
-  }
-}
-
-/** Aviso de "estás viendo lo último guardado" mientras llega el dato fresco. */
-function mostrarAvisoCache(cuando) {
-  var cont = $('vista-resumen');
-  if (!cont || $('aviso-cache')) return;
-  var d = document.createElement('div');
-  d.id = 'aviso-cache';
-  d.className = 'aviso-cache';
-  var min = Math.round((Date.now() - cuando) / 60000);
-  d.textContent = min < 1 ? 'Mostrando lo último guardado · actualizando…'
-    : 'Mostrando lo guardado hace ' + (min < 60 ? min + ' min' : Math.round(min / 60) + ' h') + ' · actualizando…';
-  cont.insertBefore(d, cont.firstChild);
-}
-function ocultarAvisoCache() {
-  var d = $('aviso-cache');
-  if (d) d.parentNode.removeChild(d);
-}
-
-/**
- * Encola un movimiento para subirlo después. Devuelve true si quedó encolado.
- * Solo se encolan ALTAS: editar/borrar/cuadrar dependen de ids y de saldos que
- * pudieron cambiar, y reintentarlos a ciegas sí podría dejar la hoja mal.
- */
-function encolarMovimiento(mov) {
-  var cola = leerCola();
-  cola.push(mov);
-  guardarCola(cola);
-  return true;
-}
-
-/**
- * Sube lo pendiente, de a uno y en orden.
- * Si el servidor RECHAZA un movimiento (p. ej. se borró la cuenta mientras
- * tanto), se saca de la cola y se avisa: dejarlo dentro lo volvería eterno.
- * Si el fallo es de red, se queda para el próximo intento.
- */
-function procesarCola(alTerminar) {
-  if (subiendoCola) return;
-  var cola = leerCola();
-  if (!cola.length || !hayRed()) { pintarEstadoRed(); if (alTerminar) alTerminar(); return; }
-
-  subiendoCola = true;
-  pintarEstadoRed();
-
-  var siguiente = function () {
-    var pend = leerCola();
-    if (!pend.length) {
-      subiendoCola = false;
-      pintarEstadoRed();
-      toast('Listo: ya se subió todo lo pendiente', 'exito');
-      if (alTerminar) alTerminar();
-      return;
-    }
-    var mov = pend[0];
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        datos = resp;
-        guardarCacheDatos(resp);
-        var q = leerCola();
-        q.shift();               // fuera el que acaba de subir
-        guardarCola(q);
-        renderTodo();
-        siguiente();
-      })
-      .withFailureHandler(function (err) {
-        subiendoCola = false;
-        if (!hayRed()) { pintarEstadoRed(); if (alTerminar) alTerminar(); return; }
-        // Falló con conexión: el servidor lo rechazó. Se descarta y se explica.
-        var q = leerCola();
-        q.shift();
-        guardarCola(q);
-        toast('No se pudo guardar un movimiento pendiente: ' +
-          (err && err.message ? err.message : 'lo rechazó el servidor'), 'error');
-        siguiente();
-      })
-      .agregarMovimiento(mov);
-  };
-  siguiente();
-}
-
-// ------------------------------------------------ Esqueletos de carga inicial
-/* En la PRIMERA carga no hay velo: se pintan bloques con brillo donde irán las
-   cifras y tarjetas (nada de saltos). El velo queda para las acciones. */
-function pintarEsqueletos() {
-  cargando(false);
-  var esq = function (ancho) { return '<span class="esqueleto" style="width:' + ancho + '">&nbsp;</span>'; };
-  $('txt-patrimonio').innerHTML = esq('60%');
-  $('txt-desglose').innerHTML = esq('80%');
-  var lc = $('lista-cuentas');
-  lc.innerHTML = '';
-  for (var i = 0; i < 4; i++) {
-    var d = document.createElement('div');
-    d.className = 'tarjeta-cuenta';
-    d.innerHTML = '<div class="nombre">' + esq('70%') + '</div>' +
-      '<div class="saldo">' + esq('55%') + '</div>' +
-      '<div class="spark-wrap">' + esq('100%') + '</div>';
-    lc.appendChild(d);
-  }
-  ['txt-inicio-mes', 'txt-ingresos', 'txt-gastos', 'txt-neto'].forEach(function (id) {
-    $(id).innerHTML = esq('72px');
+// ------------------------------------------------ Pintar todo
+function renderTodo() {
+  if (!datos) return;
+  monedaBase = datos.monedaBase || 'COP';
+  // Aislados: si uno falla por un dato raro, el resto se pinta igual
+  [renderRegistrar, renderResumen, renderFiltros, renderHistorial, renderVistaAbierta].forEach(function (fn) {
+    try { fn(); } catch (e) { console.error('renderTodo: falló ' + fn.name, e); }
   });
 }
 
-// ------------------------------------------------ Render general
-function renderTodo() {
-  if (!datos) return;
-  monedaBase = datos.monedaBase || 'COP'; // en qué moneda se muestra todo
-  // Cada bloque va aislado: si uno falla (un dato raro, Chart.js, etc.) el
-  // resto de la UI se sigue pintando en vez de quedar a medio renderizar.
-  [renderChipsRegistrar, renderResumen, renderMeses, renderFiltros, renderHistorial]
-    .forEach(function (fn) {
-      try { fn(); } catch (e) { console.error('renderTodo: falló ' + fn.name, e); }
-    });
-  manejarHash(); // si hay una cuenta abierta (o llega en el hash), refrescarla
+/** Primera carga: huecos del tamaño de lo que va a ir ahí, para que nada salte. */
+function pintarHuecos() {
+  var hueco = function (ancho) { var h = nodo('span', 'hueco'); h.style.width = ancho; return h; };
+  [['txt-patrimonio', '240px'], ['txt-desglose', '210px'], ['txt-inicio-mes', '90px'], ['txt-ingresos', '90px'],
+   ['txt-gastos', '90px'], ['txt-neto', '90px']].forEach(function (x) { pintarEn($(x[0]), [hueco(x[1])]); });
+  var filas = [];
+  for (var i = 0; i < 4; i++) {
+    filas.push(nodo('div', 'fila', [nodo('span', 'inicial'), nodo('span', 'txt', [hueco('130px')]), hueco('80px')]));
+  }
+  pintarEn($('lista-cuentas'), filas);
 }
 
 /* ------------------------------------------------ Calendario
    Aritmética de texto sobre 'yyyy-MM', sin objetos Date: mezclar
-   `new Date(y,m,d)` con formatDate de otra zona ya corrió los meses una vez
-   (ver el bug de julio en el README). */
-
+   `new Date(y,m,d)` con fechas de otra zona ya corrió los meses una vez. */
 /** Días que tiene un mes 'yyyy-MM', contando bisiestos. */
 function diasDelMes(mes) {
   var y = Number(mes.substring(0, 4));
@@ -723,104 +653,99 @@ function ultimoDiaMesAnteriorCli(mes) {
   return previo + '-' + ('0' + diasDelMes(previo)).slice(-2);
 }
 
-/** Conecta lo transversal: el modal de preguntar y el estado de la conexion. */
+/** Conecta lo transversal: modales y conexión. */
 function conectarCore() {
-  // Modal de preguntar (reemplaza confirm/prompt nativos)
-  $('pregunta-ok').onclick = function () {
-    cerrarPregunta($('pregunta-campo').hidden ? true : $('pregunta-input').value);
-  };
-  $('pregunta-cancelar').onclick = function () { cerrarPregunta(null); };
-  $('modal-pregunta').onclick = function (e) { if (e.target === this) cerrarPregunta(null); };
-  $('pregunta-input').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') $('pregunta-ok').click(); // Enter confirma, como en el nativo
+  document.querySelectorAll('.modal-fondo').forEach(function (m) {
+    m.addEventListener('click', function (e) {
+      if (e.target === m || e.target.closest('[data-cerrar]')) cerrarModal(m.id);
+    });
+  });
+  $('pregunta-ok').onclick = function () { responderPregunta(true); };
+  document.addEventListener('keydown', function (e) {
+    var m = modalAbierto();
+    if (!m || e.key !== 'Tab') return;
+    // El tabulador da la vuelta dentro del modal en vez de irse a lo de atrás
+    var f = [].filter.call(m.querySelectorAll('button, input, select, a[href]'), function (x) { return x.offsetParent && !x.disabled; });
+    if (!f.length) return;
+    var fuera = f.indexOf(document.activeElement) < 0;
+    if (e.shiftKey ? (fuera || document.activeElement === f[0]) : (document.activeElement === f[f.length - 1])) {
+      e.preventDefault();
+      (e.shiftKey ? f[f.length - 1] : f[0]).focus();
+    }
   });
 
-  // Recarga automatica al volver a la app (cambiar de pestana, desbloquear)
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible' || !datos) return;
-    procesarCola();          // primero subir lo pendiente, si lo hay
-    cargarDatos(true, true); // volver a la app = datos frescos
-  });
-
-  // Cambios de conexion: al volver la red se sube solo lo que quedo en cola
-  window.addEventListener('online', function () {
-    pintarEstadoRed();
-    procesarCola();
-    if (datos) cargarDatos(true, true);
-  });
-  window.addEventListener('offline', pintarEstadoRed);
-  // Tocar el chip fuerza el intento (sin esperar al evento del sistema)
-  $('chip-red').onclick = function () {
-    if (!hayRed()) return toast('Sigue sin haber conexion', 'error');
-    procesarCola();
+  // Volver a la app (otra pestaña, desbloquear el celular): datos frescos
+  var refrescar = function () {
+    if (!datos) return;
+    if (leerCola().length && hayRed()) procesarCola(); // lo que responde ya viene al día
+    else cargarDatos(true);
   };
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refrescar(); });
+  window.addEventListener('online', function () { pintarEstadoRed(); refrescar(); });
+  window.addEventListener('offline', function () { pintarEstadoRed(); });
+  $('chip-red').onclick = abrirPendientes;
 }
 
-// ============================================================ ICONOS DE CATEGORÍA
-/**
- * Iconos de línea para las categorías (v12). En la hoja, la columna Icono
- * guarda 'i:clave' (p. ej. 'i:comida') cuando se elige uno de estos. Las
- * categorías viejas con emoji no hay que tocarlas: el emoji (o, si no hay,
- * el nombre) se traduce al icono equivalente al pintar. Un emoji que no se
- * reconoce se sigue mostrando tal cual.
- * Cada icono trae un tono (1-8) que da el color de su cuadrito.
- */
+/* ------------------------------------------------ Iconos de categoría
+   En la hoja, la columna Icono guarda 'i:clave' (p. ej. 'i:comida') y se pinta
+   con el símbolo c-clave del sprite. Las categorías viejas con emoji no hay que
+   tocarlas: el emoji (o, si no hay, el nombre) se traduce al pintar. */
 var ICONOS_CAT = [
-  ['comida', 'Comida', 2],
-  ['restaurante', 'Restaurante', 2],
-  ['cafe', 'Café', 2],
-  ['mercado', 'Mercado', 1],
-  ['fruta', 'Fruta', 1],
-  ['fiesta', 'Fiesta', 5],
-  ['bus', 'Bus', 4],
-  ['carro', 'Carro', 4],
-  ['moto', 'Moto', 4],
-  ['bici', 'Bicicleta', 7],
-  ['gasolina', 'Gasolina', 3],
-  ['viajes', 'Viajes', 7],
-  ['hogar', 'Hogar', 5],
-  ['arriendo', 'Arriendo', 5],
-  ['servicios', 'Servicios', 3],
-  ['agua', 'Agua', 4],
-  ['gas', 'Gas', 2],
-  ['internet', 'Internet', 4],
-  ['celular', 'Celular', 4],
-  ['tecnologia', 'Tecnología', 4],
-  ['herramientas', 'Arreglos', 8],
-  ['salud', 'Salud', 6],
-  ['farmacia', 'Farmacia', 6],
-  ['gym', 'Gimnasio', 6],
-  ['deporte', 'Deporte', 1],
-  ['belleza', 'Belleza', 6],
-  ['ropa', 'Ropa', 6],
-  ['mascotas', 'Mascotas', 2],
-  ['familia', 'Familia', 7],
-  ['personal', 'Personal', 6],
-  ['educacion', 'Educación', 7],
-  ['libros', 'Libros', 7],
-  ['ocio', 'Salidas', 5],
-  ['cine', 'Cine', 5],
-  ['musica', 'Música', 5],
-  ['juegos', 'Juegos', 5],
-  ['apuestas', 'Apuestas', 6],
-  ['suscripciones', 'Suscripciones', 5],
-  ['compras', 'Compras', 6],
-  ['regalo', 'Regalos', 6],
-  ['trabajo', 'Trabajo', 1],
-  ['salario', 'Salario', 1],
-  ['ingresos', 'Ingresos extra', 1],
-  ['rendimientos', 'Rendimientos', 1],
-  ['ahorro', 'Ahorro', 1],
-  ['inversion', 'Inversión', 7],
-  ['transferencia', 'Entre cuentas', 8],
-  ['deudas', 'Deudas', 5],
-  ['impuestos', 'Impuestos', 8],
-  ['seguros', 'Seguros', 7],
-  ['ajuste', 'Ajuste', 8],
-  ['otros', 'Otros', 8]
+  ['comida', 'Comida'],
+  ['restaurante', 'Restaurante'],
+  ['cafe', 'Café'],
+  ['mercado', 'Mercado'],
+  ['fruta', 'Fruta'],
+  ['fiesta', 'Fiesta'],
+  ['bus', 'Bus'],
+  ['carro', 'Carro'],
+  ['moto', 'Moto'],
+  ['bici', 'Bicicleta'],
+  ['gasolina', 'Gasolina'],
+  ['viajes', 'Viajes'],
+  ['hogar', 'Hogar'],
+  ['arriendo', 'Arriendo'],
+  ['servicios', 'Servicios'],
+  ['agua', 'Agua'],
+  ['gas', 'Gas'],
+  ['internet', 'Internet'],
+  ['celular', 'Celular'],
+  ['tecnologia', 'Tecnología'],
+  ['herramientas', 'Arreglos'],
+  ['salud', 'Salud'],
+  ['farmacia', 'Farmacia'],
+  ['gym', 'Gimnasio'],
+  ['deporte', 'Deporte'],
+  ['belleza', 'Belleza'],
+  ['ropa', 'Ropa'],
+  ['mascotas', 'Mascotas'],
+  ['familia', 'Familia'],
+  ['personal', 'Personal'],
+  ['educacion', 'Educación'],
+  ['libros', 'Libros'],
+  ['ocio', 'Salidas'],
+  ['cine', 'Cine'],
+  ['musica', 'Música'],
+  ['juegos', 'Juegos'],
+  ['apuestas', 'Apuestas'],
+  ['suscripciones', 'Suscripciones'],
+  ['compras', 'Compras'],
+  ['regalo', 'Regalos'],
+  ['trabajo', 'Trabajo'],
+  ['salario', 'Salario'],
+  ['ingresos', 'Ingresos extra'],
+  ['rendimientos', 'Rendimientos'],
+  ['ahorro', 'Ahorro'],
+  ['inversion', 'Inversión'],
+  ['transferencia', 'Entre cuentas'],
+  ['deudas', 'Deudas'],
+  ['impuestos', 'Impuestos'],
+  ['seguros', 'Seguros'],
+  ['ajuste', 'Ajuste'],
+  ['otros', 'Otros']
 ];
 var ICONO_CAT = {};
-ICONOS_CAT.forEach(function (x) { ICONO_CAT[x[0]] = { clave: x[0], nombre: x[1], tono: x[2] }; });
+ICONOS_CAT.forEach(function (x) { ICONO_CAT[x[0]] = { clave: x[0], nombre: x[1] }; });
 
 // Emojis que ya estaban en la hoja → icono equivalente
 var EMOJI_A_ICONO = {
@@ -889,28 +814,14 @@ function claveIconoCat(c) {
   return 'otros';
 }
 
-/** Pinta en el elemento `el` el icono de la categoría `c`, en su cuadrito de color. */
+/** Pinta en `el` el icono de la categoría `c` ({ categoria, icono }). */
 function pintarIconoCat(el, c) {
-  var k = claveIconoCat(c);
-  el.classList.add('ic-cat');
-  if (k) {
-    el.classList.add('tono-' + ICONO_CAT[k].tono);
-    el.innerHTML = '<svg class="ic"><use href="#c-' + k + '"/></svg>';
-  } else {
-    el.textContent = c.icono; // emoji propio (textContent: viene de la hoja)
-  }
+  el.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#c-' + claveIconoCat(c) + '"/></svg>';
   return el;
 }
-
-/** Clase para el nombre de un cuadrito: letra más chica si trae una palabra larga. */
-function claseNombreCat(nombre) {
-  var larga = String(nombre).split(/\s+/).some(function (w) { return w.length > 10; });
-  return larga ? 'txt nombre-largo' : 'txt';
+function categoriaPorNombre(nombre) {
+  return (datos.categorias || []).filter(function (x) { return x.categoria === nombre; })[0] || { categoria: nombre };
 }
-
-/** Un <span> con el icono de la categoría de ese nombre (busca su icono en datos). */
-function spanIconoCat(nombre) {
-  var c = (datos.categorias || []).filter(function (x) { return x.categoria === nombre; })[0] || { categoria: nombre };
-  return pintarIconoCat(document.createElement('span'), c);
-}
+/** El redondel con el icono de la categoría de ese nombre. */
+function redondelCat(nombre) { return pintarIconoCat(nodo('span', 'icono'), categoriaPorNombre(nombre)); }
 </script>
