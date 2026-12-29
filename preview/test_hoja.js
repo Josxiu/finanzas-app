@@ -66,7 +66,7 @@ titulo('Hoja actual (v12.5): se actualiza sola y los saldos no cambian');
   check('repetir la actualización deja la hoja igual', foto(l) === f1);
   igual('sin reglas de color duplicadas', l.getSheetByName('Movimientos').reglas.length, reglas);
   // Una versión futura no debe tomar por antigua una fila recién escrita a mano
-  l.getSheetByName('Movimientos').appendRow(['', T('2026-12-28'), 'Azul', 'Gasto', '', 'Comida', 'a mano', 500]);
+  l.getSheetByName('Movimientos').appendRow(['', '2026-12-28', 'Azul', 'Gasto', '', 'Comida', 'a mano', 500]);
   app.escribirConfigClave_(l.getSheetByName('Config'), 'EstructuraVersion', '12');
   app.abrir(l);
   igual('al subir de versión, la fila a mano sí cuenta', saldosDe(app.getDatos()).Azul, SALDOS.Azul - 500);
