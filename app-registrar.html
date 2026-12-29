@@ -296,8 +296,9 @@ function guardar() {
     guardarPref('ultimaCuenta', cuentaSel);
     marcarFecha();
     renderRegistrar();
+    // Mientras guardaba pudo abrir otra cosa: solo se cierra si sigue en Registrar
     if (registroLateral()) $('inp-monto').focus();
-    else cerrarSubvista();
+    else if (vistaActual === 'registrar') cerrarSubvista();
   };
   var dejarEnCola = function (texto) {
     if (!encolarMovimiento(mov)) return toast('Sin conexión, y este navegador no deja guardarlo. Inténtalo cuando vuelva la señal.', 'error');

@@ -92,7 +92,9 @@ function conectarNavegacion() {
   $('btn-registrar').onclick = function () { abrirRegistrar(); };
   $('reg-volver').onclick = cerrarSubvista;
   $('btn-refrescar').onclick = function () { cargarDatos(true); };
-  window.addEventListener('hashchange', seguirHash);
+  // popstate y no hashchange: en el marco de Apps Script, volver a la primera
+  // pantalla solo avisa con popstate
+  window.addEventListener('popstate', seguirHash);
   // Al cruzar de celular a PC cambian la disposición y cuántos meses caben
   ['(min-width: 900px)', '(min-width: 1200px)'].forEach(function (q) {
     matchMedia(q).addEventListener('change', function () { pintarLateral(); renderTodo(); });

@@ -655,6 +655,14 @@ def pc(a):
         a.abrir()
         a.igual("el registro lateral cabe sin desplazarse a %dx%d" % t,
                 a.js("var v = $('vista-registrar'); return v.scrollHeight - v.clientHeight"), 0)
+    # Abrir una cuenta mientras el registro lateral guarda: al terminar no la cierra
+    a.js("catSel = 'Comida'; cuentaSel = 'Efectivo'; $('inp-monto').value = '1000'; $('btn-guardar').click(); abrirCuenta(cuentaPorNombre('Efectivo'))")
+    a.quieta()
+    time.sleep(0.4)
+    a.igual("sigue en la cuenta que abrió", a.js("return vistaActual"), "cuenta")
+    a.js("history.back()")
+    a.hasta("return vistaActual === 'resumen'")
+    a.igual("y atrás vuelve al Inicio", a.js("return vistaActual"), "resumen")
 
 
 BLOQUES = [movimientos, bancos, cdt, red, actualizar, hoja_a_mano, historial, analisis, ajustes, celular, pc]
