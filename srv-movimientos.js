@@ -164,12 +164,12 @@ function borrarMovimiento(id) {
 
 var CAT_AJUSTE = 'Ajuste';
 
-/** Crea una categoría que la app necesita, si aún no existe. */
+/** Crea una categoría que la app necesita, si aún no existe. Devuelve la lista al día. */
 function asegurarCategoria_(ss, nombre, tipoSugerido, icono) {
-  var existe = leerCategorias_(ss).some(function (c) { return c.categoria === nombre; });
-  if (existe) return;
+  var categorias = leerCategorias_(ss);
+  if (categorias.some(function (c) { return c.categoria === nombre; })) return categorias;
   ss.getSheetByName('Categorias').appendRow([nombre, tipoSugerido, icono]);
-  SpreadsheetApp.flush();
+  return leerCategorias_(ss);
 }
 
 /**
@@ -199,7 +199,7 @@ function ajustarSaldo(cuenta, saldoReal) {
     // Ya está cuadrada: no ensuciamos el historial con una fila de cero.
     if (Math.abs(diferencia) < 0.01) return getDatos(true);
 
-    asegurarCategoria_(ss, CAT_AJUSTE, '', '⚖️');
+    var leido = { cuentas: cuentas, categorias: asegurarCategoria_(ss, CAT_AJUSTE, '', '⚖️') };
     escribirMovimiento_(ss, {
       fecha: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'),
       cuenta: cuenta,
@@ -208,9 +208,9 @@ function ajustarSaldo(cuenta, saldoReal) {
       categoria: CAT_AJUSTE,
       descripcion: 'Ajuste de saldo (la app calculaba ' + actual.toFixed(2) + ')',
       valor: Math.abs(diferencia)
-    });
+    }, leido);
     SpreadsheetApp.flush();
-    return getDatos(true);
+    return getDatos(true, leido);
   });
 }
 
@@ -249,7 +249,7 @@ function ajustarInicioMes(cuenta, mes, saldoRealInicio) {
     var diferencia = Math.round((real - inicio) * 100) / 100;
     if (Math.abs(diferencia) < 0.01) return getDatos(true); // ya cuadrado
 
-    asegurarCategoria_(ss, CAT_AJUSTE, '', '⚖️');
+    var leido = { cuentas: cuentas, categorias: asegurarCategoria_(ss, CAT_AJUSTE, '', '⚖️') };
     escribirMovimiento_(ss, {
       fecha: fechaAjuste,
       cuenta: cuenta,
@@ -258,9 +258,9 @@ function ajustarInicioMes(cuenta, mes, saldoRealInicio) {
       categoria: CAT_AJUSTE,
       descripcion: 'Ajuste inicio de ' + mes + ' (la app calculaba ' + inicio.toFixed(2) + ')',
       valor: Math.abs(diferencia)
-    });
+    }, leido);
     SpreadsheetApp.flush();
-    return getDatos(true);
+    return getDatos(true, leido);
   });
 }
 

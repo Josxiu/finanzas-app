@@ -15,10 +15,9 @@ var CAT_RENDIMIENTOS = 'Rendimientos';
 var CAT_COSTOS_BANCO = 'Impuestos y comisiones';
 
 /** Escribe el movimiento salvo que uno con ese UID ya esté. */
-function escribirUnaVez_(ss, mov) {
+function escribirUnaVez_(ss, mov, leido) {
   if (filaDeUid_(ss.getSheetByName('Movimientos'), mov.uid) > 0) return;
-  escribirMovimiento_(ss, mov);
-  SpreadsheetApp.flush();
+  escribirMovimiento_(ss, mov, leido);
 }
 
 function cuentaPorNombre_(cuentas, nombre) {
@@ -64,11 +63,13 @@ function abrirCDT(d) {
     if (!origen.banco) {
       escribirExtras_(ss, filaDeCuenta_(ss, origen.cuenta), { Banco: banco, Producto: origen.producto || 'Disponible' });
     }
+    var leido = { cuentas: leerCuentas_(ss), categorias: leerCategorias_(ss) }; // ya con el CDT
     escribirUnaVez_(ss, {
       uid: d.uid, fecha: d.apertura, tipo: 'Transferencia', cuenta: origen.cuenta,
       cuentaDestino: nombre, descripcion: 'Apertura de CDT', valor: Number(d.monto)
-    });
-    return getDatos(true);
+    }, leido);
+    SpreadsheetApp.flush();
+    return getDatos(true, leido);
   });
 }
 
@@ -91,26 +92,27 @@ function cerrarCDT(d) {
     if (!(recibido > 0)) throw new Error('Escribe cuánto te devolvió el banco.');
     if (!esFechaISO_(d.fecha)) throw new Error('Escribe la fecha en que llegó la plata.');
 
-    var hoja = ss.getSheetByName('Movimientos');
-    if (filaDeUid_(hoja, d.uid + '-cierre') < 0) {
+    var leido = { cuentas: cuentas, categorias: leerCategorias_(ss) };
+    if (filaDeUid_(ss.getSheetByName('Movimientos'), d.uid + '-cierre') < 0) {
       if (cdt.cerrada) throw new Error('Ese CDT ya está cerrado.');
       var saldo = calcularSaldos_(cuentas, leerMovimientos_(ss))[cdt.cuenta];
       var dif = Math.round((recibido - saldo) * 100) / 100;
       if (Math.abs(dif) >= 0.01) {
         var categoria = dif > 0 ? CAT_RENDIMIENTOS : CAT_COSTOS_BANCO;
-        asegurarCategoria_(ss, categoria, dif > 0 ? 'Ingreso' : 'Gasto', dif > 0 ? 'i:rendimientos' : 'i:impuestos');
+        leido.categorias = asegurarCategoria_(ss, categoria, dif > 0 ? 'Ingreso' : 'Gasto', dif > 0 ? 'i:rendimientos' : 'i:impuestos');
         escribirUnaVez_(ss, {
           uid: d.uid + '-interes', fecha: d.fecha, tipo: dif > 0 ? 'Ingreso' : 'Gasto', cuenta: cdt.cuenta,
           categoria: categoria, descripcion: dif > 0 ? 'Intereses del CDT' : 'Descuento al cerrar el CDT', valor: Math.abs(dif)
-        });
+        }, leido);
       }
       escribirUnaVez_(ss, {
         uid: d.uid + '-cierre', fecha: d.fecha, tipo: 'Transferencia', cuenta: cdt.cuenta,
         cuentaDestino: destino.cuenta, descripcion: 'Cierre de CDT', valor: recibido
-      });
+      }, leido);
     }
     escribirExtras_(ss, filaDeCuenta_(ss, cdt.cuenta), { Estado: 'Cerrada' });
+    cdt.cerrada = true;
     SpreadsheetApp.flush();
-    return getDatos(true);
+    return getDatos(true, leido);
   });
 }

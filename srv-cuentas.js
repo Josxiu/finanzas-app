@@ -97,9 +97,8 @@ function datosExtra_(c) {
 function escribirExtras_(ss, fila, extras) {
   var nombres = Object.keys(extras);
   if (!nombres.length) return;
-  asegurarColumnasExtra_(ss);
   var hoja = ss.getSheetByName('Cuentas');
-  var pos = columnasExtra_(hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0]);
+  var pos = asegurarColumnasExtra_(ss);
   nombres.forEach(function (n) {
     escribirTextoPlano_(hoja.getRange(fila, pos[n] + 1), [[extras[n]]]);
   });

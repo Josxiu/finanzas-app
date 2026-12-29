@@ -112,6 +112,7 @@
       getFilter: function () { return this.filtro; },
       getConditionalFormatRules: function () { return this.reglas.slice(); },
       setConditionalFormatRules: function (r) { cuenta.escrituras++; this.reglas = r.slice(); },
+      getColumnWidth: function () { return 100; },
       setColumnWidth: function () { return this; },
       protect: function () {
         var p = {
@@ -174,6 +175,7 @@
       clearContent: function () { cuenta.escrituras++; var h = this.h; return this.cada(function (f, c) { var x = h.celda(f, c); if (x) { x.v = ''; x.f = ''; } }); },
       clearDataValidations: function () { return this; },
       createFilter: function () { this.h.filtro = { rango: this }; return this.h.filtro; },
+      copyTo: function () { cuenta.escrituras++; },
       getCell: function (i, j) { return new Rango(this.h, this.f + i - 1, this.c + j - 1, 1, 1); },
       getA1Notation: function () { return 'F' + this.f + 'C' + this.c; }
     };
@@ -276,7 +278,7 @@
               };
             });
           },
-          ProtectionType: { SHEET: 'SHEET' }, DeveloperMetadataLocationType: { SHEET: 'SHEET' }
+          CopyPasteType: { PASTE_FORMAT: 'PASTE_FORMAT' }, ProtectionType: { SHEET: 'SHEET' }, DeveloperMetadataLocationType: { SHEET: 'SHEET' }
         },
         LockService: { getUserLock: crearCandado, getScriptLock: crearCandado },
         PropertiesService: { getUserProperties: function () {

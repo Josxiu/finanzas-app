@@ -13,6 +13,8 @@
 // Súbelo cuando la estructura o las ayudas de la hoja cambien.
 var ESTRUCTURA_VERSION = '13';
 
+var ANCHO_MINIMO = 115; // en píxeles: cabe "ValorDestino" con el botón del filtro
+
 // Fondo de las celdas mal escritas.
 var COLOR_CELDA_MAL = '#FBDCD2';
 
@@ -43,16 +45,18 @@ function asegurarEncabezado_(ss, columna, titulo) {
   if (String(celda.getValue()) !== titulo) celda.setValue(titulo);
 }
 
-/** Agrega al final de Cuentas las columnas de banco y CDT que falten. */
+/** Agrega al final de Cuentas las columnas de banco y CDT que falten. Devuelve dónde está cada una. */
 function asegurarColumnasExtra_(ss) {
   var hoja = ss.getSheetByName('Cuentas');
   var ancho = Math.max(hoja.getLastColumn(), 7);
   var pos = columnasExtra_(hoja.getRange(1, 1, 1, ancho).getValues()[0]);
   var faltan = COLUMNAS_EXTRA.filter(function (n) { return pos[n] === undefined; });
-  if (!faltan.length) return;
+  if (!faltan.length) return pos;
   var sobran = ancho + faltan.length - hoja.getMaxColumns();
   if (sobran > 0) hoja.insertColumnsAfter(hoja.getMaxColumns(), sobran);
-  hoja.getRange(1, ancho + 1, 1, faltan.length).setValues([faltan]).setFontWeight('bold');
+  hoja.getRange(1, ancho + 1, 1, faltan.length).setValues([faltan]);
+  faltan.forEach(function (n, i) { pos[n] = ancho + i; });
+  return pos;
 }
 
 /** Deja señaladas las filas sin ID que ya existían (ver MARCA_SIN_ID). */
@@ -101,7 +105,20 @@ function ayudarAEscribirAMano_(ss) {
   [pos.Apertura, pos.Vence].forEach(function (c) { cuentas.getRange(2, c + 1, alto, 1).setNumberFormat('yyyy-mm-dd'); });
   cuentas.setFrozenRows(1);
 
+  // Las columnas que agregó la app, con el mismo aspecto de las demás
+  encabezadoComo_(movs, 8, [9, 10]);
+  encabezadoComo_(cuentas, 5, [6, 7].concat(COLUMNAS_EXTRA.map(function (n) { return pos[n] + 1; })));
+
   enIngles_(ss, function () { colorearLoMalEscrito_(movs); });
+}
+
+/** Copia el formato del encabezado `modelo` a esas columnas y las ensancha si el título no cabe. */
+function encabezadoComo_(hoja, modelo, columnas) {
+  var origen = hoja.getRange(1, modelo);
+  columnas.forEach(function (c) {
+    origen.copyTo(hoja.getRange(1, c), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    if (hoja.getColumnWidth(c) < ANCHO_MINIMO) hoja.setColumnWidth(c, ANCHO_MINIMO);
+  });
 }
 
 /**
