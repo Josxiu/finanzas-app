@@ -13,7 +13,8 @@ app al refrescar, y viceversa. Cada quien la despliega contra su propia hoja
 | `util-hoja.js`, `srv-*.js` | Resto del backend, por responsabilidad (datos, saldos, movimientos, cuentas, categorías, config) |
 | `index.html` | Estructura de la página; incluye los módulos con `<?!= include('…') ?>` |
 | `estilos-*.html` | CSS: tokens, base, componentes y vistas |
-| `app-*.html` | JavaScript del cliente, un módulo por vista (`app-core` y `app-arranque` primero y último) |
+| `app-*.html` | JavaScript del cliente, un módulo por vista (`app-core` y `app-arranque` primero y último; las gráficas, en `app-graficas`) |
+| `docs/HOJA.md` | Qué va en cada columna y cómo editar la hoja a mano sin romper nada |
 | `appsscript.json` | Manifiesto: timezone Bogotá; la web app corre como quien la abre (ver "Compartir la app") |
 | `srv-libro.js` | Qué hoja abre cada usuario, y crearla la primera vez |
 | `.claspignore` | **Lista blanca** de lo que sube a Apps Script: un archivo nuevo debe agregarse ahí |
@@ -343,11 +344,20 @@ node preview/generar_preview.js
 Genera `preview/preview.html`: ábrelo con doble clic. Es la app completa
 corriendo contra un **simulador** con datos de ejemplo en memoria — puedes
 registrar, ajustar, borrar y romper lo que quieras: **no toca tu hoja real**.
-Al recargar la página, los datos de ejemplo vuelven a empezar. Cuando algo se
-vea bien ahí, lo subes con `desplegar.ps1` + Nueva versión.
+Al recargar la página, los datos de ejemplo vuelven a empezar.
+
+Pruebas automáticas (necesitan Node, y Python con Selenium y Chrome):
+
+```powershell
+node preview/test_logica.js
+node preview/test_hoja.js
+python preview/verificar_preview.py
+```
+
+Cuando todo salga bien ahí, lo subes con `desplegar.ps1` + Nueva versión.
 
 ## Vista de PC
 
 Desde 900px de ancho la app cambia sola: menú lateral izquierdo, formulario en
-dos columnas, cuentas en una fila y las gráficas lado a lado. En el celular no
-cambia nada.
+dos columnas y las gráficas lado a lado. Desde 1200px, el Inicio lleva además el
+registro siempre a la vista.

@@ -626,6 +626,7 @@ function pintarHuecos() {
     filas.push(nodo('div', 'fila', [nodo('span', 'inicial'), nodo('span', 'txt', [hueco('130px')]), hueco('80px')]));
   }
   pintarEn($('lista-cuentas'), filas);
+  $('graf-patrimonio').style.minHeight = '112px'; // que la gráfica no empuje lo de abajo al llegar
 }
 
 /* ------------------------------------------------ Calendario
