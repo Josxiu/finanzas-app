@@ -16,7 +16,7 @@ español, sencillo y sin jerga técnica.
 - **Cliente (`.html`)**: `index.html` hace `include()` de `estilos-*.html` (CSS) y
   `app-*.html` (JS). No hay bundler ni npm. Las llamadas al servidor van por
   `google.script.run`.
-  - `estilos-tokens.html`: el diseño se llama "Libreta": blanco, tinta y un índigo que
+  - `estilos-tokens.html`: el diseño se llama "Libreta": gris azulado suave, tinta y un índigo que
     solo se usa en lo que se toca. El verde es solo para plata que entra. El oscuro va
     en `html[data-tema="oscuro"]`. La fuente es Hanken Grotesk.
   - `app-core.html`: helpers (`nodo`, `icono`, `pintarEn`, dinero, modales), llamadas al

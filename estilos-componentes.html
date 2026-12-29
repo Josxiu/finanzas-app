@@ -38,7 +38,7 @@
     flex: 1 1 auto; min-height: 40px; padding: 0 8px; border-radius: 9px; color: var(--tinta-2);
     font-size: 14px; font-weight: 600; text-align: center; white-space: nowrap;
   }
-  .opcion.activa { background: var(--tinta); color: var(--fondo); }
+  .opcion.activa { background: var(--lleno); color: var(--sobre-lleno); }
 
   /* ------------------------------------------------ Fila (cuentas, deudas, ajustes) */
   .fila {
@@ -51,9 +51,11 @@
   .fila small { display: block; font-size: 13px; color: var(--tinta-2); }
   .fila .val { text-align: right; flex: none; }
   .fila > .ic { color: var(--tinta-2); }
-  .fila.apagada > :not(.ic) { opacity: .6; }
+  /* Se apaga con el color y no con transparencia, que dejaba la letra ilegible */
+  .fila.apagada b, .fila.apagada .val { color: var(--tinta-2); }
+  .fila.apagada .inicial, .fila.apagada .icono { opacity: .6; }
   .barrita { display: block; height: 4px; border-radius: 2px; background: var(--linea); margin-top: 7px; overflow: hidden; }
-  .barrita i { display: block; height: 100%; background: var(--tinta); }
+  .barrita i { display: block; height: 100%; background: var(--lleno); }
 
   /* Inicial del banco, en su color */
   .inicial {
@@ -117,12 +119,13 @@
   .cat { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 74px; font-size: 12px; line-height: 1.2; font-weight: 600; text-align: center; }
   .cat .icono { width: 46px; height: 46px; }
   .cat .txt { max-width: 100%; overflow-wrap: anywhere; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .cat.activa .icono { background: var(--tinta); color: var(--fondo); }
-  .cat.apagada { opacity: .55; }
+  .cat.activa .icono { background: var(--lleno); color: var(--sobre-lleno); }
+  .cat.apagada { color: var(--tinta-2); }
+  .cat.apagada .icono { opacity: .55; }
   .cats-titulo { font-size: 13px; font-weight: 600; color: var(--tinta-2); margin: 18px 0 8px; }
   .rejilla-iconos { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; max-height: 200px; overflow-y: auto; padding: 2px; }
   .rejilla-iconos button { aspect-ratio: 1; border-radius: var(--radio); background: var(--suave); display: grid; place-items: center; }
-  .rejilla-iconos .activa { background: var(--tinta); color: var(--fondo); }
+  .rejilla-iconos .activa { background: var(--lleno); color: var(--sobre-lleno); }
   .colores { display: flex; flex-wrap: wrap; gap: 4px; }
   .colores button { width: var(--toque); height: var(--toque); padding: 5px; border-radius: 50%; border: 2px solid transparent; }
   .colores button i { display: block; width: 100%; height: 100%; border-radius: 50%; }
@@ -134,10 +137,10 @@
   .grafica text { font: 500 12.5px "Hanken Grotesk", system-ui, sans-serif; fill: var(--tinta-2); font-variant-numeric: tabular-nums; }
   .grafica .elegido { fill: var(--tinta); font-weight: 600; }
   .g-cuadricula { stroke: var(--g-cuadricula); }
-  .g-linea { fill: none; stroke: var(--tinta); stroke-width: 2.25; stroke-linejoin: round; }
+  .g-linea { fill: none; stroke: var(--lleno); stroke-width: 2.25; stroke-linejoin: round; }
   .g-linea.antes { stroke: var(--g-antes); stroke-width: 2; }
   .g-area { fill: var(--suave); }
-  .g-punto { fill: var(--tinta); stroke: var(--fondo); stroke-width: 2; }
+  .g-punto { fill: var(--lleno); stroke: var(--fondo); stroke-width: 2; }
   .g-punto.antes { fill: var(--g-antes); }
   .g-guia { stroke: var(--g-antes); }
   .g-tope { stroke: var(--tinta-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
@@ -203,9 +206,9 @@
     pointer-events: none; /* solo informa: no debe tapar el botón que quede debajo */
     position: fixed; z-index: 40; left: 50%; bottom: calc(var(--alto-nav) + 18px + env(safe-area-inset-bottom));
     transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px;
-    border-radius: var(--radio); background: var(--tinta); color: var(--fondo); font-weight: 600; box-shadow: var(--sombra);
+    border-radius: var(--radio); background: var(--lleno); color: var(--sobre-lleno); font-weight: 600; box-shadow: var(--sombra);
   }
-  .toast.error { background: var(--error); }
+  .toast.error { background: var(--error); color: var(--fondo); }
   /* Barra fina arriba. El fondo transparente frena un segundo toque. */
   .cargando { position: fixed; inset: 0; z-index: 50; overflow: hidden; }
   .cargando::before { content: ''; position: absolute; top: 0; left: 0; height: 3px; width: 35%; background: var(--accion); animation: pasar 1s ease-in-out infinite; }
