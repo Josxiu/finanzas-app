@@ -42,6 +42,8 @@ español, sencillo y sin jerga técnica.
 
 ## Reglas importantes
 
+- **Antes de cambiar algo, lee `docs/LECCIONES.md`**: errores que ya pasaron y la regla para no
+  repetirlos. Si corriges uno nuevo que pueda volver, agrégalo ahí con su prueba.
 - **El repo es PÚBLICO.** Nunca subas:
   - el ID real de la hoja (en el repo `SPREADSHEET_ID` queda como `'TU_ID_DE_HOJA_AQUI'`);
   - datos personales;
