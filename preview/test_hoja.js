@@ -265,6 +265,18 @@ titulo('Lo que va aparte en Análisis');
   igual('gasto por día sin ajustes', [mes.gastoPorDia[2], mes.gastoPorDia[7]], [20000.5, 0]);
 }
 
+titulo('Viajes a la hoja: en Google cada lectura cuesta un cuarto de segundo');
+{
+  const { app, google } = nuevo();
+  const l = google.libroDe(actual());
+  app.abrir(l); app.getDatos();
+  const leer = (fn) => { app.abrir(l); const antes = google.cuenta.lecturas; fn(); return google.cuenta.lecturas - antes; };
+  const abrir = leer(() => app.getDatos(true));
+  const guardar = leer(() => app.agregarMovimiento({ uid: 'v1', fecha: '2026-12-10', cuenta: 'Azul', tipo: 'Gasto', cuentaDestino: '', categoria: 'Comida', descripcion: '', valor: 1, valorDestino: '' }));
+  console.log('   lecturas al abrir: ' + abrir + ', al guardar: ' + guardar);
+  check('abrir y guardar no leen de más', abrir <= 5 && guardar <= 7, { abrir, guardar });
+}
+
 titulo('Lecturas de celdas');
 {
   const { app } = nuevo();

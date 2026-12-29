@@ -94,7 +94,7 @@ class App:
         return self.js("return $(arguments[0]).textContent", id)
 
     def visible(self, id):
-        return self.js("return !!$(arguments[0]).offsetParent", id)
+        return self.js("return $(arguments[0]).getClientRects().length > 0", id)
 
     def saldo(self, cuenta):
         return self.js("return cuentaPorNombre(arguments[0]).saldo", cuenta)
@@ -206,6 +206,15 @@ def movimientos(a):
     a.ok("tocar fuera la cierra", a.js("return document.querySelector('#elegir-cuenta .elegir-lista').hidden"))
     a.tocar("#reg-volver")
     a.hasta("return vistaActual !== 'registrar'")
+
+    # El "guardado" del anterior no puede tapar el botón Guardar
+    a.js("toast('Movimiento guardado')")
+    a.tocar("#btn-registrar")
+    a.hasta("return vistaActual === 'registrar'")
+    a.ok("el aviso no tapa Guardar", not a.visible("toast"))
+    # En el marco de Apps Script, volver a la primera pantalla avisa con popstate y SIN hashchange
+    a.js("history.replaceState(null, '', location.pathname + location.search); dispatchEvent(new PopStateEvent('popstate'))")
+    a.igual("atrás funciona solo con popstate", a.js("return vistaActual"), a.js("return vistaBase"))
 
     # Lo que falta se dice, y no se guarda nada
     n = a.js("return datos.totalMovimientos")
@@ -361,6 +370,19 @@ def red(a):
     a.js("procesarCola()")
     a.quieta()
     a.igual("si se perdió la respuesta, no se duplica", a.js("return datos.totalMovimientos"), n + 2)
+
+    # Una lectura que salió antes de guardar llega después, con datos de antes
+    n = a.js("return datos.totalMovimientos")
+    a.js("""var leer = simulador.api.getDatos, vieja = leer(true);
+        simulador.api.getDatos = function () { return vieja };
+        simulador.latencia = 900; cargarDatos(true);
+        simulador.latencia = 50;
+        llamar('agregarMovimiento', [{ uid: 'carrera', fecha: datos.hoy, cuenta: 'Efectivo', tipo: 'Gasto', cuentaDestino: '', categoria: 'Comida', descripcion: '', valor: 1, valorDestino: '' }]);
+        setTimeout(function () { simulador.api.getDatos = leer; simulador.latencia = 250; window.carreraLista = true }, 1300)""")
+    a.hasta("return window.carreraLista")
+    a.igual("una lectura vieja no pisa lo recién guardado", a.js("return datos.totalMovimientos"), n + 1)
+    a.js("simulador.api.borrarMovimiento(datos.movimientos.filter(function (m) { return m.valor === 1 })[0].id); cargarDatos(true)")
+    a.quieta()
 
     # Lo que ya estaba en la cola de la versión anterior, una cuenta borrada y una buena
     mov = lambda uid, cuenta: {"uid": uid, "fecha": a.hoy(), "cuenta": cuenta, "tipo": "Gasto", "cuentaDestino": "",
