@@ -85,11 +85,10 @@ const movsHoy = [
   { fecha: hoyMes + '-08', cuenta: 'Banco', tipo: 'Transferencia', cuentaDestino: 'Efectivo', categoria: '', valor: 500 }
 ];
 const resumen = contexto.resumenMensual_(movsHoy, tasas);
-igual('ingresos del mes', resumen.mesActual.ingresos, 1000);
-igual('gastos del mes (300 + 2 USD x 4000)', resumen.mesActual.gastos, 8300);
-igual('neto', resumen.mesActual.neto, 1000 - 8300);
+igual('ingresos del mes', resumen.meses[11].ingresos, 1000);
+igual('gastos del mes (300 + 2 USD x 4000)', resumen.meses[11].gastos, 8300);
 check('la transferencia NO cuenta como gasto ni ingreso',
-  resumen.mesActual.ingresos === 1000 && resumen.mesActual.gastos === 8300);
+  resumen.meses[11].ingresos === 1000 && resumen.meses[11].gastos === 8300);
 check('devuelve 12 meses', resumen.meses.length === 12);
 igual('gasto de Comida convertido a COP', resumen.meses[11].gastosPorCategoria['Comida'], 8300);
 

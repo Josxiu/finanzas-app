@@ -174,18 +174,18 @@ function calcularHistoria_(cuentas, movimientos, hoy) {
 // plata gastada, y un ingreso extraordinario haría ver pequeño todo lo demás.
 // Van como función porque CAT_AJUSTE vive en otro archivo, y el orden en que
 // Apps Script los carga no está garantizado.
+var CAT_EXTRAORDINARIO = 'Extraordinario';
 function esAparte_(categoria) {
-  return categoria === CAT_AJUSTE || categoria === 'Extraordinario';
+  return categoria === CAT_AJUSTE || categoria === CAT_EXTRAORDINARIO;
 }
 
 /**
  * Resumen para el dashboard:
- *  - mesActual: ingresos, gastos y neto del mes en curso.
- *  - meses: últimos 12 meses, cada uno con ingresos, gastos y el desglose
- *    gastosPorCategoria — con eso el cliente arma la dona y las barras de
- *    cualquier rango (este mes / 3M / 6M / 12M) sin volver al servidor.
+ *  - meses: los últimos 12 (el último es el actual), cada uno con ingresos,
+ *    gastos y gastosPorCategoria: con eso el cliente cambia de mes sin volver
+ *    al servidor.
  *    `aparte` dice cuánto de ese total son ajustes de saldo o plata
- *    extraordinaria (esAparte_): Análisis los descuenta para que no tapen el
+ *    extraordinaria (esAparte_): la app los descuenta para que no tapen el
  *    mes a mes. `gastoPorDia` es el gasto de cada día, ya sin lo aparte.
  * Las transferencias y pagos de tarjeta NO cuentan como ingreso ni gasto.
  * `tasaPorCuenta` convierte cada valor a COP según la moneda de su cuenta:
@@ -225,16 +225,7 @@ function resumenMensual_(movimientos, tasaPorCuenta) {
     }
   });
 
-  var actual = porMes[hoy];
-  return {
-    mesActual: {
-      mes: hoy,
-      ingresos: actual.ingresos,
-      gastos: actual.gastos,
-      neto: actual.ingresos - actual.gastos
-    },
-    meses: meses.map(function (m) { return porMes[m]; })
-  };
+  return { meses: meses.map(function (m) { return porMes[m]; }) };
 }
 
 

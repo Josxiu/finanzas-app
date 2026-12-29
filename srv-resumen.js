@@ -19,7 +19,7 @@
  */
 
 // Súbelo cuando cambien las fórmulas o el diseño: cada hoja se rehace al abrir.
-var RESUMEN_VERSION = '5';
+var RESUMEN_VERSION = '6';
 
 // Marca que distingue NUESTRA pestaña de una "Resumen" que la persona ya tuviera.
 var RESUMEN_META = 'finanzasApp.resumen';
@@ -156,7 +156,7 @@ function escribirContenidoResumen_(hoja, colProducto) {
 
   // Neto de cada mes
   hoja.getRange('H3').setValue('Neto de cada mes (en COP)');
-  hoja.getRange('H4:M4').setValues([['Mes', 'Ingresos', 'Gastos', 'Ajustes', 'Neto', 'Acumulado']]);
+  hoja.getRange('H4:M4').setValues([['Mes', 'Ingresos', 'Gastos', 'Neto', 'Aparte', 'Acumulado']]);
   hoja.getRange('H5').setFormula(formulaMesesResumen_());
 
   // Gastos por categoría
@@ -257,29 +257,34 @@ function formulaSaldosResumen_(colProducto) {
     'HSTACK(cu, ti, gr, mo, sal, cop)))))';
 }
 
-/** Mes | Ingresos | Gastos | Ajustes | Neto | Acumulado, del más reciente al más viejo. */
+/** Fórmula: ¿la categoría va aparte? La misma regla de esAparte_. */
+function aparteResumen_() { return '(((cat="' + CAT_AJUSTE + '")+(cat="' + CAT_EXTRAORDINARIO + '"))>0)'; }
+
+/**
+ * Mes | Ingresos | Gastos | Neto | Aparte | Acumulado, del más reciente al más
+ * viejo. Las mismas cifras de Análisis: los ajustes y lo extraordinario van aparte.
+ */
 function formulaMesesResumen_() {
-  var aj = '"' + CAT_AJUSTE + '"';
   return '=IFERROR(ARRAYFORMULA(LET(' +
     letMovimientos_() + letTasaMovimiento_() +
+    'ap, 1*' + aparteResumen_() + ', ' +
     'meses, SORT(UNIQUE(FILTER(mes, vale)), 1, TRUE), ' +
-    'ing, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(tp="Ingreso")*(cat<>' + aj + ')*v*tm))), ' +
-    'gas, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(tp="Gasto")*(cat<>' + aj + ')*v*tm))), ' +
-    'aju, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(cat=' + aj + ')*((tp="Ingreso")-(tp="Gasto"))*v*tm))), ' +
-    'neto, MAP(ing, gas, aju, LAMBDA(a, b, c, a-b+c)), ' +
-    'acum, SCAN(0, neto, LAMBDA(s, x, s+x)), ' +
-    'SORT(HSTACK(meses, ing, gas, aju, neto, acum), 1, FALSE))), "Todavía no hay movimientos")';
+    'ing, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(tp="Ingreso")*(1-ap)*v*tm))), ' +
+    'gas, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*(tp="Gasto")*(1-ap)*v*tm))), ' +
+    'apa, MAP(meses, LAMBDA(m, SUMPRODUCT(vale*(mes=m)*ap*((tp="Ingreso")-(tp="Gasto"))*v*tm))), ' +
+    'neto, MAP(ing, gas, LAMBDA(a, b, a-b)), ' +
+    'acum, SCAN(0, MAP(neto, apa, LAMBDA(a, b, a+b)), LAMBDA(s, x, s+x)), ' +
+    'SORT(HSTACK(meses, ing, gas, neto, apa, acum), 1, FALSE))), "Todavía no hay movimientos")';
 }
 
-/** Gastos por categoría de este mes y el anterior (sin ajustes), de mayor a menor. */
+/** Gastos por categoría de este mes y el anterior (sin lo que va aparte), de mayor a menor. */
 function formulaCategoriasResumen_() {
-  var aj = '"' + CAT_AJUSTE + '"';
   return '=IFERROR(ARRAYFORMULA(LET(' +
     letMovimientos_() + letTasaMovimiento_() +
     'hoy, TODAY(), ' +
     'esteMes, YEAR(hoy)&"-"&TEXT(MONTH(hoy),"00"), ' +
     'antes, EDATE(hoy, -1), mesPasado, YEAR(antes)&"-"&TEXT(MONTH(antes),"00"), ' +
-    'gasto, vale*(tp="Gasto")*(cat<>' + aj + '), ' +
+    'gasto, vale*(tp="Gasto")*(1-' + aparteResumen_() + '), ' +
     'cats, UNIQUE(FILTER(cat&"", gasto*((mes=esteMes)+(mes=mesPasado)))), ' +
     'este, MAP(cats, LAMBDA(c, SUMPRODUCT(gasto*(cat&""=c)*(mes=esteMes)*v*tm))), ' +
     'pasado, MAP(cats, LAMBDA(c, SUMPRODUCT(gasto*(cat&""=c)*(mes=mesPasado)*v*tm))), ' +

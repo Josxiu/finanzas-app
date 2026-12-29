@@ -491,7 +491,20 @@ def analisis(a):
     """Los números de las gráficas, contra la cuenta hecha aparte."""
     a.tam(PC_ANCHO)
     a.abrir()
+    # Un ajuste y algo extraordinario, para que haya qué poner aparte
+    a.js("""var h = simulador.libro.getSheetByName('Movimientos');
+        h.appendRow(['', datos.hoy, 'Efectivo', 'Gasto', '', 'Ajuste', '', 7000]);
+        h.appendRow(['', datos.hoy, 'Efectivo', 'Ingreso', '', 'Extraordinario', '', 90000]);""")
+    a.tocar("#btn-refrescar")
+    a.quieta()
+    numeros = "return arguments[0].map(function (id) { return parsearMonto($(id).textContent.replace(/[^0-9,−-]/g, '').replace('−', '-')) })"
+    ing, gas, neto = a.js(numeros, ["txt-ingresos", "txt-gastos", "txt-neto"])
+    a.igual("neto = ingresos − gastos", neto, ing + gas)
+    a.ok("lo aparte se dice debajo", "en ajustes o extraordinarios" in a.texto("txt-aparte"), a.texto("txt-aparte"))
+    a.ok("empezó con + neto + aparte = patrimonio", a.js("var m = datos.resumen.meses[11], n = normalDe(m); return Math.abs(datos.patrimonioInicioMes + n.entro - n.salio + netoAparte(m) - datos.patrimonio) < 1"))
+    inicio = a.texto("txt-gastos")
     a.tocar(".nav-btn[data-vista=meses]")
+    a.igual("Inicio y Análisis dicen el mismo gasto", a.texto("an-gasto"), inicio.lstrip("−-"))
     suma = """var mes = arguments[0], g = 0; datos.movimientos.forEach(function (m) {
         if (m.fecha.substring(0, 7) === mes && m.tipo === 'Gasto' && CATS_APARTE.indexOf(m.categoria) < 0) g += m.valor * tasaDe(m.cuenta) });
         return fmtBase(g)"""

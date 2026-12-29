@@ -126,16 +126,18 @@ function renderResumen() {
 }
 
 function renderMes() {
-  var r = datos.resumen.mesActual;
-  $('titulo-mes').textContent = mayuscula(mesLargo(r.mes));
-  var faltan = diasDelMes(r.mes) - Number(datos.hoy.substring(8, 10));
+  var m = datos.resumen.meses[datos.resumen.meses.length - 1]; // el último es el actual
+  var n = normalDe(m), neto = n.entro - n.salio;
+  $('titulo-mes').textContent = mayuscula(mesLargo(m.mes));
+  var faltan = diasDelMes(m.mes) - Number(datos.hoy.substring(8, 10));
   $('txt-dias-faltan').textContent = faltan > 1 ? 'Faltan ' + faltan + ' días' : faltan === 1 ? 'Falta 1 día' : 'Último día';
   $('txt-inicio-mes').textContent = fmtBase(datos.patrimonioInicioMes);
-  $('txt-ingresos').textContent = fmtBaseSigno(r.ingresos);
-  $('txt-ingresos').className = 'num' + (r.ingresos > 0 ? ' entra' : '');
-  $('txt-gastos').textContent = fmtBase(-r.gastos);
-  $('txt-neto').textContent = fmtBaseSigno(r.neto);
-  $('txt-neto').className = 'num' + (r.neto > 0 ? ' entra' : '');
+  $('txt-ingresos').textContent = fmtBaseSigno(n.entro);
+  $('txt-ingresos').className = 'num' + (n.entro > 0 ? ' entra' : '');
+  $('txt-gastos').textContent = fmtBase(-n.salio);
+  $('txt-neto').textContent = fmtBaseSigno(neto);
+  $('txt-neto').className = 'num' + (neto > 0 ? ' entra' : '');
+  $('txt-aparte').textContent = textoAparte(m);
 }
 
 /** Solo lo que pide hacer algo. Si no hay nada, no ocupa espacio. */

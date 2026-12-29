@@ -16,6 +16,13 @@ function normalDe(m) {
   var a = m.aparte || { ingresos: 0, gastos: 0 };
   return { entro: m.ingresos - a.ingresos, salio: m.gastos - a.gastos };
 }
+/** Lo que un mes sumó o restó por ajustes de saldo y cosas extraordinarias. */
+function netoAparte(m) { return m.aparte ? m.aparte.ingresos - m.aparte.gastos : 0; }
+/** Para que empezó + neto + aparte dé lo que hay: la línea debajo de las cifras del mes. */
+function textoAparte(m) {
+  var a = netoAparte(m);
+  return Math.abs(a) >= 1 ? 'Aparte, ' + fmtBaseSigno(a) + ' en ajustes o extraordinarios.' : '';
+}
 /** Mes de la cuenta más antigua: antes de eso no hay saldos. */
 function mesInicial() {
   return datos.cuentas.map(function (c) { return c.fechaCorte; }).sort()[0].substring(0, 7);
@@ -203,8 +210,8 @@ function finDeMes(mes) {
 }
 function renderTablaMeses(meses, elegido) {
   $('an-tabla').hidden = meses.length < 2;
-  var corte = mesInicial(), aparteDe = function (m) { var a = m.aparte || { ingresos: 0, gastos: 0 }; return a.ingresos - a.gastos; };
-  var hayAparte = meses.some(aparteDe); // la columna solo si tiene algo que decir
+  var corte = mesInicial();
+  var hayAparte = meses.some(netoAparte); // la columna solo si tiene algo que decir
   var celda = function (tag, texto, clase) { return nodo(tag, clase || '', texto); };
   var enc = nodo('tr', '', [celda('th', 'Mes'), celda('th', 'Entró', 'solo-pc'), celda('th', 'Salió', 'solo-pc'), celda('th', 'Quedó'),
     hayAparte ? celda('th', 'Aparte', 'solo-pc') : null, celda('th', 'Patrimonio al final')]);
@@ -214,7 +221,7 @@ function renderTablaMeses(meses, elegido) {
     b.onclick = function () { abrirMes(m); };
     return nodo('tr', '', [nodo('td', '', [b]), celda('td', fmtBase(n.entro), 'solo-pc'), celda('td', fmtBase(n.salio), 'solo-pc'),
       celda('td', fmtBaseSigno(neto), neto > 0 ? 'entra' : ''),
-      hayAparte ? celda('td', aparteDe(m) ? fmtBaseSigno(aparteDe(m)) : '—', 'solo-pc') : null,
+      hayAparte ? celda('td', netoAparte(m) ? fmtBaseSigno(netoAparte(m)) : '—', 'solo-pc') : null,
       celda('td', m.mes < corte ? '—' : fmtBase(finDeMes(m.mes)))]);
   });
   pintarEn($('tabla-meses'), [enc].concat(filas));
@@ -234,9 +241,11 @@ function abrirMes(m) {
   ajusteMes = null;
   $('mes-titulo').textContent = mayuscula(mesLargo(m.mes));
   $('mes-inicio').textContent = m.mes < mesInicial() ? '—' : fmtBase(m.inicio);
-  $('mes-ingresos').textContent = fmtBaseSigno(m.ingresos);
-  $('mes-gastos').textContent = fmtBase(-m.gastos);
-  $('mes-neto').textContent = fmtBaseSigno(m.ingresos - m.gastos);
+  var n = normalDe(m);
+  $('mes-ingresos').textContent = fmtBaseSigno(n.entro);
+  $('mes-gastos').textContent = fmtBase(-n.salio);
+  $('mes-neto').textContent = fmtBaseSigno(n.entro - n.salio);
+  $('mes-aparte').textContent = textoAparte(m);
   $('mes-ajuste').hidden = $('mes-ajuste-guardar').hidden = true;
   $('mes-nota').textContent = '';
   var cierreAnterior = ultimoDiaMesAnteriorCli(m.mes);
