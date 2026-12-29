@@ -350,18 +350,26 @@ function modalAbierto() {
 
 var preguntaCb = null;
 /** Pregunta y llama a cb(true) si aceptó o cb(false) si no. */
+var preguntaSobre = null;
 function confirmar(texto, opciones, cb) {
   $('pregunta-titulo').textContent = opciones.titulo;
   $('pregunta-texto').textContent = texto;
   $('pregunta-ok').textContent = opciones.aceptar || 'Aceptar';
   $('pregunta-ok').className = 'btn' + (opciones.peligro ? ' peligro' : '');
+  // La pregunta reemplaza a la ventana que haya abierta; nunca una encima de otra
+  preguntaSobre = modalAbierto();
+  if (preguntaSobre) preguntaSobre.hidden = true;
   preguntaCb = cb;
+  var foco = focoAntes;
   abrirModal('modal-pregunta', 'pregunta-ok');
+  if (preguntaSobre) focoAntes = foco; // al cerrar todo, el foco vuelve a donde estaba al principio
 }
 function responderPregunta(si) {
   var cb = preguntaCb;
   preguntaCb = null;
   $('modal-pregunta').hidden = true;
+  if (preguntaSobre) preguntaSobre.hidden = false; // vuelve con lo escrito, por si se cancela o falla
+  preguntaSobre = null;
   if (cb) cb(si);
 }
 
