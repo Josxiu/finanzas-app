@@ -141,5 +141,22 @@ let lanzo = false;
 try { contexto.textoLimitado_('a'.repeat(201), 200, 'La descripción'); } catch (e) { lanzo = true; }
 check('rechaza textos más largos que el máximo', lanzo);
 
+console.log('\n--- Contraste de los dos temas (mínimo 4,5:1 en los textos) ---');
+{
+  const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'estilos-tokens.html'), 'utf8');
+  const colores = (t) => Object.fromEntries([...t.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+  const corte = css.indexOf('html[data-tema="oscuro"]');
+  const luz = (hex) => [1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16) / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contraste = (a, b) => { const [x, y] = [luz(a), luz(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const pares = 'tinta/fondo tinta/suave tinta-2/fondo tinta-2/suave accion/fondo accion/suave sobre-accion/accion entra/fondo entra/suave '
+    + 'error/fondo error/error-fondo fondo/error aviso/suave aviso/aviso-fondo sobre-lleno/lleno';
+  for (const [tema, c] of [['claro', colores(css.slice(0, corte))], ['oscuro', colores(css.slice(corte))]]) {
+    const malos = pares.split(' ').filter((p) => { const [a, b] = p.split('/'); return !(contraste(c[a], c[b]) >= 4.5); });
+    check('tema ' + tema, malos.length === 0, malos);
+  }
+}
+
 console.log('\n' + (fallos ? `FALLOS: ${fallos}` : 'TODO OK'));
 process.exit(fallos ? 1 : 0);

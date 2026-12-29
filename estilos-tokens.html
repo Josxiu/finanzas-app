@@ -12,6 +12,9 @@
      finas, no con cajas. El índigo es SOLO para lo que se puede tocar; el verde,
      solo para plata que entró; el ámbar, solo para avisos. Un gasto va en tinta
      con su signo menos: gastar no es un error.
+
+     Ni blanco ni negro puros, que cansan la vista: "Niebla" (claro) y "Noche"
+     (oscuro). Todo texto pasa de 4,5:1 con su fondo; lo cuida test_logica.js.
      ===================================================================== */
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -19,31 +22,33 @@
   [hidden] { display: none !important; }
 
   :root {
-    --fondo: #fff;
-    --suave: #f5f6f7;        /* superficies: chips, bloque de CDT, iconos */
-    --tinta: #14171c;
-    --tinta-2: #5d6571;      /* texto secundario */
-    --linea: #e4e7ea;
-    --borde-campo: #8b939e;  /* borde de lo que se escribe: 3:1 con el fondo */
-    --accion: #2b4bd8;
-    --accion-suave: #edf0fd;
-    --sobre-accion: #fff;
-    --entra: #0a6b4f;
-    --error: #b3261e;
-    --error-fondo: #fdeceb;
-    --aviso: #8a4b00;
-    --aviso-fondo: #fdf1dd;
-    --velo: rgba(20, 23, 28, .45);
+    --fondo: #eff2f6;
+    --suave: #e3e8ee;        /* superficies: chips, bloque de CDT, iconos */
+    --tinta: #34425a;
+    --tinta-2: #536078;      /* texto secundario */
+    --linea: #d5dce5;
+    --borde-campo: #7c889b;  /* borde de lo que se escribe: 3:1 con el fondo */
+    --accion: #3f58b8;
+    --accion-suave: #dfe5f6;
+    --sobre-accion: #f6f8fb;
+    --entra: #1f6650;
+    --error: #a03a34;
+    --error-fondo: #f5dedc;
+    --aviso: #7a4a12;
+    --aviso-fondo: #f3e6cf;
+    --lleno: #46556f;        /* lo que va relleno: opción elegida, barras, avisos */
+    --sobre-lleno: #f6f8fb;
+    --velo: rgba(40, 52, 72, .45);
 
-    /* Gráficas: entró siempre verde, salió siempre tinta. Los meses que no están
+    /* Gráficas: entró siempre verde, salió siempre gris azulado. Los meses que no están
        elegidos van en el mismo color aclarado, y sólido (con transparencia se
        vería la cuadrícula por detrás de las barras). */
-    --g-entra: #0f9268;
-    --g-sale: var(--tinta);
+    --g-entra: #2f9673;
+    --g-sale: var(--lleno);
     --g-entra-2: color-mix(in srgb, var(--g-entra) 42%, var(--fondo));
     --g-sale-2: color-mix(in srgb, var(--g-sale) 40%, var(--fondo));
-    --g-antes: #9aa2ad;
-    --g-cuadricula: #e9ecef;
+    --g-antes: #8390a3;
+    --g-cuadricula: #dce2ea;
 
     --radio: 12px;
     --radio-caja: 16px;
@@ -56,24 +61,26 @@
   }
 
   html[data-tema="oscuro"] {
-    --fondo: #101216;
-    --suave: #1a1d23;
-    --tinta: #eceef1;
-    --tinta-2: #9ba3af;
-    --linea: #2a2e36;
-    --borde-campo: #6d7581;
-    --accion: #8ea4ff;
-    --accion-suave: #1e2540;
-    --sobre-accion: #101216;
-    --entra: #62cfa4;
-    --error: #ff9c92;
-    --error-fondo: #3a1b19;
-    --aviso: #ffc57a;
-    --aviso-fondo: #33260f;
-    --velo: rgba(0, 0, 0, .6);
-    --g-entra: #3fbf90;
-    --g-antes: #6d7581;
-    --g-cuadricula: #252932;
+    --fondo: #1c2534;
+    --suave: #273244;
+    --tinta: #c6d1df;
+    --tinta-2: #9fadc0;
+    --linea: #354257;
+    --borde-campo: #74839a;
+    --accion: #9db0ee;
+    --accion-suave: #2c3a5c;
+    --sobre-accion: #1c2534;
+    --entra: #84c5aa;
+    --error: #eda59d;
+    --error-fondo: #4a2f35;
+    --aviso: #e3bd86;
+    --aviso-fondo: #453a2b;
+    --lleno: #b0bed2;
+    --sobre-lleno: #1c2534;
+    --velo: rgba(8, 13, 22, .6);
+    --g-entra: #3fa37d;
+    --g-antes: #72819a;
+    --g-cuadricula: #303c50;
     --sombra: 0 16px 40px rgba(0, 0, 0, .55);
     color-scheme: dark;
   }
