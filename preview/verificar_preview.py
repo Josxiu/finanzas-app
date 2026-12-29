@@ -602,6 +602,7 @@ DESBORDES = """var W = innerWidth, malos = [];
   document.querySelectorAll('body *').forEach(function (e) {
     if (!e.offsetParent || e.closest('svg, .otra-fecha')) return;
     var b = e.getBoundingClientRect(), s = getComputedStyle(e);
+    if (s.clipPath === 'inset(50%)') return; // oculto a la vista: es para lectores de pantalla
     if (b.width && (b.right > W + 1 || b.left < -1)) malos.push('se sale: ' + e.className + ' ' + e.textContent.trim().slice(0, 30));
     if (!e.children.length && e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.display !== 'inline' && !/INPUT|SELECT/.test(e.tagName))
       malos.push('cortado: ' + e.textContent.trim().slice(0, 40));
@@ -628,6 +629,11 @@ def celular(a):
 
 def pc(a):
     _tamanos(a, [PC, PC_ANCHO])
+    for t in ((1536, 703), (1536, 663), (1366, 625)): # portátiles, con las barras de Chrome
+        a.tam(t)
+        a.abrir()
+        a.igual("el registro lateral cabe sin desplazarse a %dx%d" % t,
+                a.js("var v = $('vista-registrar'); return v.scrollHeight - v.clientHeight"), 0)
 
 
 BLOQUES = [movimientos, bancos, cdt, red, actualizar, hoja_a_mano, historial, analisis, ajustes, celular, pc]
