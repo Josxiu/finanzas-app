@@ -96,8 +96,11 @@ function invalidarCacheDatos_() {
  *
  * forzar=true (escrituras, botón ⟳ y "volver a la app") ignora el caché,
  * recalcula y lo re-llena. Con CACHE_TTL_SEG = 0 va siempre al cálculo fresco.
+ *
+ * yaLeido = { cuentas, categorias }: solo para una escritura que acaba de leerlas
+ * y no las cambió. Cada lectura de la hoja cuesta cerca de un cuarto de segundo.
  */
-function getDatos(forzar) {
+function getDatos(forzar, yaLeido) {
   if (CACHE_TTL_SEG > 0) {
     var cache = CacheService.getUserCache();
     if (!forzar) {
@@ -109,7 +112,7 @@ function getDatos(forzar) {
       invalidarCacheDatos_();
     }
   }
-  var datos = calcularDatos_();
+  var datos = calcularDatos_(yaLeido);
   if (CACHE_TTL_SEG > 0) {
     // cache ya quedó asignada arriba (mismo guard TTL>0); var es de función.
     try { cache.put(CACHE_KEY_DATOS, JSON.stringify(datos), CACHE_TTL_SEG); }
@@ -119,7 +122,7 @@ function getDatos(forzar) {
 }
 
 /** Cálculo completo de los datos (lo que antes era el cuerpo de getDatos). */
-function calcularDatos_() {
+function calcularDatos_(yaLeido) {
   var ss = abrirLibro_();
 
   // La hoja debe interpretar fechas en la misma zona que la app: si quedó en
@@ -132,19 +135,19 @@ function calcularDatos_() {
   // tiene (la primera carga dispara varias), ella lo está haciendo: esta sigue
   // y muestra lo que haya. Sin el candado, dos aperturas a la vez podían crear
   // el mismo recurrente dos veces.
+  var config = filasDeConfig_(ss);
   siHayCandado_(function () {
-    var claves = leerConfigClaves_(ss);
-    asegurarEstructura_(ss, claves);     // columnas y listas (solo tras actualizar)
-    recordarTasas_(ss, hoyISO);          // la tasa del día, por si mañana falla
-    generarRecurrentes_(ss, hoyISO);     // lo que se repite cada mes
-    asegurarResumen_(ss, claves);        // la pestaña Resumen (idem estructura)
+    // Config se lee una vez y solo se repite si algo de esto la cambió
+    if (asegurarEstructura_(ss, clavesDe_(config))) config = filasDeConfig_(ss); // columnas y listas (solo tras actualizar)
+    if (recordarTasas_(ss, hoyISO, config)) config = filasDeConfig_(ss);         // la tasa del día, por si mañana falla
+    generarRecurrentes_(ss, hoyISO);                                             // lo que se repite cada mes
+    if (asegurarResumen_(ss, clavesDe_(config))) config = filasDeConfig_(ss);    // la pestaña Resumen (idem estructura)
   });
 
-  var config = filasDeConfig_(ss);
   var tasas = tasasDe_(config);
   var claves = clavesDe_(config);
-  var cuentas = leerCuentas_(ss);
-  var categorias = leerCategorias_(ss);
+  var cuentas = yaLeido ? yaLeido.cuentas : leerCuentas_(ss);
+  var categorias = yaLeido ? yaLeido.categorias : leerCategorias_(ss);
   // Las filas escritas a mano en la hoja se completan aquí (srv-revision.js)
   var revision = siHayCandado_(function () { return leerYRevisarMovimientos_(ss, cuentas, true); }) ||
     leerYRevisarMovimientos_(ss, cuentas, false);
@@ -169,7 +172,7 @@ function calcularDatos_() {
     c.saldoCOP = c.saldo * c.tasa;          // equivalente consolidado
     patrimonio += c.saldoCOP;
   });
-  anotarControlResumen_(ss, claves, cuentas, hoyISO); // para que Resumen compruebe sus cuentas
+  anotarControlResumen_(ss, config, cuentas, hoyISO); // para que Resumen compruebe sus cuentas
 
   // ¿La cuenta / categoría aparece en algún movimiento? (decide si se puede eliminar)
   var usadas = {}, catsUsadas = {};

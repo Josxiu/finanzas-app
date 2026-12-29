@@ -68,12 +68,13 @@ function migrarTasaManual_(hoja) {
  * Así, el día que la fórmula falle (#N/A, que pasa), se usa la del último día
  * en que funcionó en vez de dejar la cuenta en dólares valiendo cero.
  * Escribe solo si hay algo nuevo: abrir la app varias veces al día no toca la hoja.
+ * Devuelve si escribió. `config` = lo que ya se leyó de la hoja Config.
  */
-function recordarTasas_(ss, hoy) {
+function recordarTasas_(ss, hoy, config) {
   var hoja = ss.getSheetByName('Config');
-  var filas = filasDeConfig_(ss).slice(1);
+  var filas = config.slice(1);
   var n = filas.length;
-  if (n < 1) return;
+  if (n < 1) return false;
   var cambio = false;
   var nuevas = filas.map(function (f) {
     var auto = numero_(f[1]);
@@ -84,10 +85,11 @@ function recordarTasas_(ss, hoy) {
     }
     return [f[2], f[3] instanceof Date ? fecha : f[3]];
   });
-  if (!cambio) return;
+  if (!cambio) return false;
   var rango = hoja.getRange(2, 3, n, 2);
   hoja.getRange(2, 4, n, 1).setNumberFormat('@'); // la fecha como texto, igual que en Movimientos
   rango.setValues(nuevas);
+  return true;
 }
 
 /** Toda la hoja Config (tasas en A-D, claves en F-G). [] si no existe. */

@@ -6,12 +6,15 @@
  * que son movimientos que se crean solos una vez al mes.
  */
 
-/** Valida un movimiento antes de escribirlo. Lanza Error con mensaje claro. */
-function validarMovimiento_(mov, ss) {
+/**
+ * Valida un movimiento antes de escribirlo. Lanza Error con mensaje claro.
+ * `leido` = { cuentas, categorias } si ya se leyeron.
+ */
+function validarMovimiento_(mov, ss, leido) {
   if (!mov) throw new Error('No llegó ningún movimiento.');
 
-  var cuentas = leerCuentas_(ss);
-  var categorias = leerCategorias_(ss).map(function (c) { return c.categoria; });
+  var cuentas = leido ? leido.cuentas : leerCuentas_(ss);
+  var categorias = (leido ? leido.categorias : leerCategorias_(ss)).map(function (c) { return c.categoria; });
 
   var problemas = problemasDeMovimiento_(mov, cuentas);
   if (problemas.length) {
@@ -68,8 +71,8 @@ function validarMovimiento_(mov, ss) {
  * Escribe una fila nueva en Movimientos. NO toma el lock ni llama a getDatos:
  * eso lo hace quien la llama (así ajustarSaldo puede reusarla dentro de su lock).
  */
-function escribirMovimiento_(ss, mov) {
-  mov = validarMovimiento_(mov, ss);
+function escribirMovimiento_(ss, mov, leido) {
+  mov = validarMovimiento_(mov, ss, leido);
 
   var hoja = ss.getSheetByName('Movimientos');
   var maxId = 0;
@@ -118,16 +121,18 @@ function agregarMovimiento(mov) {
     if (mov && filaDeUid_(ss.getSheetByName('Movimientos'), mov.uid) > 0) {
       return getDatos(true); // ya estaba: no se escribe nada
     }
-    escribirMovimiento_(ss, mov);
+    var leido = { cuentas: leerCuentas_(ss), categorias: leerCategorias_(ss) };
+    escribirMovimiento_(ss, mov, leido);
     SpreadsheetApp.flush();
-    return getDatos(true);
+    return getDatos(true, leido);
   });
 }
 
 /** Edita el movimiento cuyo ID coincida y devuelve los datos actualizados. */
 function editarMovimiento(mov) {
   return conCandado_(function (ss) {
-    mov = validarMovimiento_(mov, ss);
+    var leido = { cuentas: leerCuentas_(ss), categorias: leerCategorias_(ss) };
+    mov = validarMovimiento_(mov, ss, leido);
 
     var hoja = ss.getSheetByName('Movimientos');
     var fila = filaDeId_(hoja, mov.id);
@@ -135,7 +140,7 @@ function editarMovimiento(mov) {
 
     escribirDatosDeFila_(hoja, fila, mov);
     SpreadsheetApp.flush();
-    return getDatos(true);
+    return getDatos(true, leido);
   });
 }
 

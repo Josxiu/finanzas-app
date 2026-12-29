@@ -31,13 +31,14 @@ var RESUMEN_FILA_CUENTAS = 14;
 /**
  * Crea o rehace la pestaña si falta o es de otra versión. Barato cuando ya está
  * al día (una lectura de Config que ya se hizo y un getSheetByName).
+ * Devuelve si pudo haber escrito en Config.
  *
  * Corre dentro del mantenimiento de calcularDatos_, que ya tiene el candado.
  */
 function asegurarResumen_(ss, claves) {
   try {
     if (claves.ResumenVersion === RESUMEN_VERSION && claves.ResumenHoja &&
-        ss.getSheetByName(claves.ResumenHoja)) return;
+        ss.getSheetByName(claves.ResumenHoja)) return false;
 
     var nombre = construirResumen_(ss);
     var config = ss.getSheetByName('Config');
@@ -47,6 +48,7 @@ function asegurarResumen_(ss, claves) {
   } catch (e) {
     console.error('No se pudo crear la pestaña Resumen: ' + e.message);
   }
+  return true;
 }
 
 /**
@@ -54,16 +56,23 @@ function asegurarResumen_(ss, claves) {
  * tasas, para que el control no dependa de cómo se mueva el dólar). Solo
  * escribe si cambió, así abrir la app sin registrar nada no toca la hoja.
  */
-function anotarControlResumen_(ss, claves, cuentas, hoy) {
+function anotarControlResumen_(ss, config, cuentas, hoy) {
   try {
+    var claves = clavesDe_(config);
     var suma = 0;
     cuentas.forEach(function (c) { suma += c.saldo; });
     suma = Math.round(suma * 100) / 100;
     if (numero_(claves.ControlSaldos) === suma && claves.ControlFecha === hoy &&
         String(claves.ControlSaldos) !== '') return;
-    var config = ss.getSheetByName('Config');
-    escribirConfigClave_(config, 'ControlSaldos', suma);
-    escribirConfigClave_(config, 'ControlFecha', hoy);
+    var hoja = ss.getSheetByName('Config');
+    [['ControlSaldos', suma], ['ControlFecha', hoy]].forEach(function (par) {
+      if (claves[par[0]] === String(par[1])) return;
+      // Si la clave ya tiene su fila se escribe ahí, sin volver a buscarla en la hoja
+      var fila = config.map(function (f) { return String(f[5] || '').trim(); }).indexOf(par[0]) + 1;
+      if (!fila) return escribirConfigClave_(hoja, par[0], par[1]);
+      if (typeof par[1] === 'string') escribirFechaTexto_(hoja.getRange(fila, 7), par[1]);
+      else hoja.getRange(fila, 7).setValue(par[1]);
+    });
   } catch (e) {
     console.error('No se pudo anotar el control del Resumen: ' + e.message);
   }

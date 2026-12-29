@@ -16,9 +16,9 @@ var ESTRUCTURA_VERSION = '13';
 // Fondo de las celdas mal escritas.
 var COLOR_CELDA_MAL = '#FBDCD2';
 
-/** Aplica lo que falte si la hoja es de una versión anterior. */
+/** Aplica lo que falte si la hoja es de una versión anterior. Devuelve si tocó algo. */
 function asegurarEstructura_(ss, claves) {
-  if (claves.EstructuraVersion === ESTRUCTURA_VERSION) return;
+  if (claves.EstructuraVersion === ESTRUCTURA_VERSION) return false;
   asegurarHojaConfig_(ss);
   asegurarColumnaTipo_(ss);
   asegurarColumnaMoneda_(ss);
@@ -34,6 +34,7 @@ function asegurarEstructura_(ss, claves) {
   }
   escribirConfigClave_(ss.getSheetByName('Config'), 'EstructuraVersion', ESTRUCTURA_VERSION);
   SpreadsheetApp.flush();
+  return true;
 }
 
 /** Escribe un encabezado de Movimientos si esa columna aún no lo tiene. */
