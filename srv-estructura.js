@@ -27,7 +27,8 @@ function asegurarEstructura_(ss, claves) {
   asegurarEncabezado_(ss, 9, 'ValorDestino');
   asegurarEncabezado_(ss, 10, 'UID');
   asegurarColumnasExtra_(ss);
-  marcarFilasSinId_(ss);
+  // Solo al venir de v12: después, una fila sin ID es una recién escrita a mano
+  if (!claves.EstructuraVersion) marcarFilasSinId_(ss);
   // Las listas y colores son una ayuda: si Google rechaza alguna, la app sigue
   try {
     ayudarAEscribirAMano_(ss);
