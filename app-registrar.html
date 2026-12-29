@@ -69,12 +69,14 @@ function pintarSelector(id, cuentas, elegida, idRotulo, alElegir) {
   cont.onkeydown = function (e) {
     var ops = [].slice.call(lista.children), i = ops.indexOf(document.activeElement);
     if (e.key === 'Escape' && !lista.hidden) { e.stopPropagation(); abrir(false); btn.focus(); }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    if (lista.hidden) return abrir(true);
-    ops[(i + (e.key === 'ArrowDown' ? 1 : -1) + ops.length) % ops.length].focus();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (lista.hidden) return abrir(true);
+      ops[(i + (e.key === 'ArrowDown' ? 1 : -1) + ops.length) % ops.length].focus();
+    }
+    if (e.key === 'Tab') abrir(false);
   };
-  cont.onfocusout = function (e) { if (!cont.contains(e.relatedTarget)) abrir(false); };
+  cont.cerrar = function () { abrir(false); };
   pintarEn(cont, [btn, lista]);
 }
 
@@ -343,6 +345,11 @@ function abrirRegistrar(con) {
 }
 
 function conectarRegistrar() {
+  // Tocar fuera cierra la lista. No sirve mirar el foco: en iPhone un botón tocado
+  // no lo recibe, y la lista se cerraría antes de alcanzar a elegir.
+  document.addEventListener('pointerdown', function (e) {
+    document.querySelectorAll('.elegir').forEach(function (c) { if (c.cerrar && !c.contains(e.target)) c.cerrar(); });
+  });
   $('inp-fecha').value = hace(0);
   marcarFecha();
   marcarOpcion('tipos', 'tipo', tipoSel);

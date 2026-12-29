@@ -77,8 +77,7 @@ function renderHistorial() {
   $('hist-resumen').textContent = res.join(' · ');
 
   // Un filtro debe mirar TODO el historial, no solo lo que ya se trajo
-  var faltan = hayFiltro && quedanPorTraer() > 0 && hayRed() && !falloCargarMas;
-  if (faltan) cargarMasMovimientos();
+  var faltan = hayFiltro && traerSiFaltan();
   if (lista.length || (!hayFiltro && leerCola().length)) {
     pintarMovimientos($('lista-movs'), lista, { conPendientes: !hayFiltro });
   } else {
@@ -128,7 +127,10 @@ function filaMovimiento(m, opciones) {
     if (signo > 0 && m.valorDestino > 0) { valor = m.valorDestino; moneda = monedaDe(m.cuentaDestino); }
   }
   var titulo = m.descripcion || m.categoria || (m.tipo === 'Pago tarjeta' ? 'Pago de deuda' : m.tipo);
-  var sub = doble ? m.cuenta + ' → ' + m.cuentaDestino : m.cuenta;
+  var sub = !doble ? m.cuenta
+    // En el detalle de una cuenta basta con decir la otra
+    : opciones.cuentas && signo ? (signo > 0 ? 'Desde ' + m.cuenta : 'A ' + m.cuentaDestino)
+    : m.cuenta + ' → ' + m.cuentaDestino;
   if (opciones.compacta && !pendiente) sub = fechaBonita(m.fecha) + ' · ' + sub;
   var redondel = pendiente ? nodo('span', 'icono', [icono(m.motivo ? 'alerta' : 'subir')])
     : doble ? nodo('span', 'icono', [icono(m.tipo === 'Pago tarjeta' ? 'tarjeta' : 'moneda')]) : redondelCat(m.categoria);
@@ -147,6 +149,12 @@ function filaMovimiento(m, opciones) {
 var cargandoMas = false, falloCargarMas = false;
 
 function quedanPorTraer() { return (datos.totalMovimientos || 0) - datos.movimientos.length; }
+/** Si hay movimientos viejos sin traer, los pide y devuelve true. */
+function traerSiFaltan() {
+  if (quedanPorTraer() <= 0 || !hayRed() || falloCargarMas) return false;
+  cargarMasMovimientos();
+  return true;
+}
 function pintarBotonMas() {
   $('hist-mas-wrap').hidden = quedanPorTraer() <= 0;
   $('hist-mas').textContent = cargandoMas ? 'Cargando…' : 'Cargar más';
@@ -171,11 +179,13 @@ function cargarMasMovimientos() {
       falloCargarMas = !nuevos.length; // nada nuevo: no insistir
       renderFiltros();
       renderHistorial();
+      renderVistaAbierta(); // el detalle y Análisis también los usan
     })
     .withFailureHandler(function (err) {
       cargandoMas = false;
       falloCargarMas = true;
       renderHistorial();
+      renderVistaAbierta();
       toast(textoError(err, 'No pude traer los más antiguos'), 'error');
     })
     .getMasMovimientos(datos.movimientos.length, 500);

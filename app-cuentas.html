@@ -58,10 +58,11 @@ function renderDetalle() {
 
   var nombres = nombresDe(todas);
   var movs = datos.movimientos.filter(function (m) { return nombres.indexOf(m.cuenta) >= 0 || nombres.indexOf(m.cuentaDestino) >= 0; });
+  var faltan = movs.length < 15 && traerSiFaltan();
   $('cd-ver-todo').hidden = !c || !movs.length;
   $('cd-ver-todo').onclick = function () { verMovimientosDe({ cuenta: c.cuenta }); };
   if (movs.length) pintarMovimientos($('cd-movs'), movs.slice(0, 15), { cuentas: nombres, compacta: true });
-  else pintarEn($('cd-movs'), [nodo('p', 'vacio', 'Todavía no tiene movimientos.')]);
+  else pintarEn($('cd-movs'), [nodo('p', 'vacio', faltan ? 'Buscando en los más antiguos…' : quedanPorTraer() > 0 ? 'Sin movimientos recientes.' : 'Todavía no tiene movimientos.')]);
 }
 
 /** En un banco: qué hay en cada cosa. En un CDT, solo su bloque. */

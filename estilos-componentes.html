@@ -69,7 +69,7 @@
   .dia { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; color: var(--tinta-2); padding: 18px 0 4px; }
   .mov { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 0; }
   .mov .txt { flex: 1; min-width: 0; }
-  .mov b, .mov small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mov b, .mov small { display: block; overflow-wrap: anywhere; }
   .mov small { font-size: 13px; color: var(--tinta-2); }
   .mov .num { flex: none; font-weight: 600; }
   .mov.pendiente .icono { background: var(--aviso-fondo); color: var(--aviso); }
@@ -99,7 +99,7 @@
     border: 1px solid var(--borde-campo); border-radius: var(--radio);
   }
   .elegir-btn .txt { flex: 1; min-width: 0; line-height: 1.25; }
-  .elegir-btn b, .elegir-btn small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .elegir-btn b, .elegir-btn small { display: block; overflow-wrap: anywhere; }
   .elegir-btn small { font-size: 13px; color: var(--tinta-2); }
   .elegir .inicial { width: 32px; height: 32px; border-radius: 9px; font-size: 14px; }
   .elegir-btn > .ic { color: var(--tinta-2); }
@@ -108,8 +108,8 @@
     padding: 6px; border-radius: var(--radio-caja); background: var(--fondo); border: 1px solid var(--linea); box-shadow: var(--sombra);
   }
   .elegir-op { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 48px; padding: 6px 8px; border-radius: 10px; }
-  .elegir-op .txt { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .elegir-op .num { font-size: 14px; color: var(--tinta-2); }
+  .elegir-op .txt { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  .elegir-op .num { white-space: nowrap; font-size: 14px; color: var(--tinta-2); }
   .elegir-op:hover, .elegir-op[aria-selected="true"] { background: var(--suave); }
 
   /* ------------------------------------------------------- Categorías */

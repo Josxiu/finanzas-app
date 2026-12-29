@@ -96,6 +96,11 @@ function renderRitmo(m, antes) {
 }
 
 // ------------------------------------------------ ¿Me quedó algo?
+/** Meses seguidos con el elegido a la vista, y hasta dos de los que le siguen. */
+function mesesAlrededor(meses, i, cuantos) {
+  var desde = Math.max(0, Math.min(i + Math.min(2, meses.length - 1 - i) - cuantos + 1, meses.length - cuantos));
+  return meses.slice(desde, desde + cuantos);
+}
 function renderFlujo(meses, i) {
   var m = meses[i], n = normalDe(m), neto = n.entro - n.salio;
   $('an-neto').textContent = fmtBaseSigno(neto);
@@ -104,10 +109,7 @@ function renderFlujo(meses, i) {
   $('an-neto-txt').textContent = !n.entro && !n.salio ? 'Sin movimientos este mes' : !n.entro ? 'Sin ingresos este mes'
     : (neto < 0 ? 'Salió más de lo que entró en ' : esActual ? 'Te van quedando en ' : 'Te quedaron en ') + mesLargo(m.mes);
 
-  // El elegido siempre a la vista, aunque sea de hace casi un año
-  var cuantos = esEscritorio() ? 12 : 6;
-  var desde = Math.max(0, Math.min(i - cuantos + 1 + Math.min(2, meses.length - 1 - i), meses.length - cuantos));
-  var lista = meses.slice(desde, desde + cuantos);
+  var lista = mesesAlrededor(meses, i, esEscritorio() ? 12 : 6);
   graficaBarras($('graf-flujo'), {
     alto: esEscritorio() ? 230 : 200, clases: ['g-entra', 'g-sale'],
     grupos: lista.map(function (x) {
@@ -174,17 +176,19 @@ function renderUnaCategoria(m, cat) {
   $('an-cat-nombre').textContent = cat + ', mes a mes';
   $('an-cat-tope').textContent = !tope ? '' : g > tope ? 'Te pasaste por ' + fmtBase(g - tope) + ' del tope de ' + fmtBase(tope)
     : Math.round(g / tope * 100) + ' % del tope de ' + fmtBase(tope);
-  var meses = mesesConDatos().slice(esEscritorio() ? -8 : -6);
-  if (meses.indexOf(m) < 0) meses[0] = m;
+  var todos = mesesConDatos(), meses = mesesAlrededor(todos, todos.indexOf(m), esEscritorio() ? 8 : 6);
   graficaBarras($('graf-cat'), {
     alto: 170, clases: ['g-sale'], tope: tope ? aBase(tope) : 0,
     grupos: meses.map(function (x) { return { etiqueta: MESES[Number(x.mes.substring(5)) - 1], valores: [aBase(gastoDe(x, cat))], elegido: x === m }; }),
-    descripcion: cat + ' en los últimos ' + meses.length + ' meses. Este mes: ' + fmtBase(g),
+    descripcion: cat + ' en ' + meses.length + ' meses. En ' + mesLargo(m.mes) + ': ' + fmtBase(g),
     tip: function (k) { return { titulo: mayuscula(mesLargo(meses[k].mes)), filas: [['', fmtBase(gastoDe(meses[k], cat))]] }; }
   });
   $('an-cat-ver').onclick = function () { irACategoria(cat, m.mes); };
-  // En PC sobra espacio al lado de la lista: los gastos más grandes de esa categoría
-  var grandes = !esEscritorio() ? [] : datos.movimientos.filter(function (x) {
+  // En PC sobra espacio al lado de la lista: los gastos más grandes de esa categoría.
+  // Si el mes no se ha traído completo, primero se trae: si no, faltarían gastos
+  var ultimo = datos.movimientos[datos.movimientos.length - 1];
+  var incompleto = !!ultimo && ultimo.fecha.substring(0, 7) >= m.mes && esEscritorio() && traerSiFaltan();
+  var grandes = !esEscritorio() || incompleto ? [] : datos.movimientos.filter(function (x) {
     return x.tipo === 'Gasto' && x.categoria === cat && x.fecha.substring(0, 7) === m.mes;
   }).sort(function (a, b) { return b.valor * tasaDe(b.cuenta) - a.valor * tasaDe(a.cuenta); }).slice(0, 3);
   pintarEn($('an-cat-movs'), grandes.length < 2 ? [] : [nodo('div', 'dia', [nodo('span', '', 'Los más grandes')])].concat(grandes.map(function (x) { return filaMovimiento(x, { compacta: true }); })));

@@ -125,8 +125,21 @@ class App:
         self.hasta("return vistaActual !== 'registrar'")
 
     def cuadra(self, nombre):
-        """El patrimonio es la suma de las cuentas, recalculado aparte desde la hoja."""
-        self.igual(nombre, self.js("return datos.patrimonio"),
+        """Cada saldo de la app, contra la misma cuenta hecha aquí con las filas crudas de la hoja."""
+        filas = lambda h: self.js("return simulador.libro.getSheetByName(arguments[0]).getDataRange().getValues()"
+                                  ".map(function (f) { return f.map(function (v) { return v && v.getTime ? isoDe(v) : v }) })", h)
+        saldos, corte = {}, {}
+        for f in filas("Cuentas")[1:]:
+            saldos[f[0]], corte[f[0]] = f[1] or 0, str(f[2])[:10]
+        for f in filas("Movimientos")[1:]:
+            fecha, cuenta, tipo, destino, valor, llega = str(f[1])[:10], f[2], f[3], f[4], f[7], f[8]
+            if fecha >= corte[cuenta]:
+                saldos[cuenta] += valor if tipo == "Ingreso" else -valor
+            if destino and fecha >= corte[destino]:
+                saldos[destino] += llega or valor
+        for c in self.js("return datos.cuentas"):
+            self.igual("%s (%s)" % (nombre, c["cuenta"]), c["saldo"], saldos[c["cuenta"]])
+        self.igual(nombre + " (patrimonio)", self.js("return datos.patrimonio"),
                    self.js("return datos.cuentas.reduce(function (s, c) { return s + c.saldo * c.tasa }, 0)"))
 
     def ok(self, nombre, cond, detalle=""):
@@ -181,6 +194,16 @@ def movimientos(a):
     a.quieta()
     a.igual("borrar devuelve el saldo", a.saldo("Efectivo"), antes["Efectivo"])
     a.ok("y cierra la ventana", not a.js("return !!modalAbierto()"))
+
+    # La lista de cuentas se cierra al tocar otra cosa
+    a.tocar("#btn-registrar")
+    a.hasta("return vistaActual === 'registrar'")
+    a.tocar("#elegir-cuenta-btn")
+    a.ok("la lista se abre", a.js("return !document.querySelector('#elegir-cuenta .elegir-lista').hidden"))
+    a.tocar("#inp-monto")
+    a.ok("tocar fuera la cierra", a.js("return document.querySelector('#elegir-cuenta .elegir-lista').hidden"))
+    a.tocar("#reg-volver")
+    a.hasta("return vistaActual !== 'registrar'")
 
     # Lo que falta se dice, y no se guarda nada
     n = a.js("return datos.totalMovimientos")
@@ -414,6 +437,11 @@ def historial(a):
     a.abrir("muchos")
     a.tocar(".nav-btn[data-vista=historial]")
     a.ok("trae una parte", a.js("return datos.movimientos.length") == 300)
+    a.js("location.hash = '#cuenta/' + encodeURIComponent('Préstamo de estudio')")
+    a.hasta("return vistaActual === 'cuenta' && $('cd-movs').querySelectorAll('.mov').length === 11", 20)
+    a.ok("una cuenta poco usada muestra también lo viejo", True)
+    a.abrir("muchos")
+    a.tocar(".nav-btn[data-vista=historial]")
     a.escribir("fil-buscar", "bus 7")
     a.hasta("return quedanPorTraer() <= 0", 20)
     a.igual("buscar trae los más antiguos", a.js("return $('hist-resumen').textContent.split(' ')[0]"),
@@ -447,6 +475,9 @@ def analisis(a):
         if mes != meses[0]:
             a.tocar("#an-mes-ant")
     a.ok("en el primer mes no hay anterior", a.js("return $('an-mes-ant').disabled"))
+    a.js("elegirMes(mesesConDatos()[1].mes)")
+    a.igual("un mes viejo sale entre sus vecinos", a.js("return [].slice.call($('graf-cat').querySelectorAll('text')).map(function (t) { return t.textContent }).filter(function (t) { return MESES.indexOf(t) >= 0 })"),
+            a.js("return mesesConDatos().slice(0, 8).map(function (m) { return MESES[Number(m.mes.substring(5)) - 1] })"))
     a.js("elegirMes(null)")
     a.igual("doce meses en PC", a.js("return $('graf-flujo').querySelectorAll('.g-grupo, .g-zona').length > 0 || $('graf-flujo').querySelectorAll('rect,path').length > 12"), True)
     a.ok("abre la categoría mayor", a.js("return catAnalisis === $('an-lista').querySelector('[data-cat]').dataset.cat"))
@@ -541,6 +572,7 @@ VISTAS = {
     "movimientos": "irA('historial')", "filtros": "irA('historial'); $('fil-panel').hidden = false", "analisis": "irA('meses')",
     "ajustes": "location.hash = '#ajustes'", "cuentas": "location.hash = '#ajustes/cuentas'", "categorias": "location.hash = '#ajustes/categorias'",
     "monedas": "location.hash = '#ajustes/monedas'", "novedades": "location.hash = '#ajustes/acerca'", "registrar": "abrirRegistrar({ tipo: 'Gasto' })",
+    "elegir cuenta": "abrirRegistrar({ tipo: 'Gasto' }); $('elegir-cuenta-btn').click()", "analisis viejo": "irA('meses'); elegirMes(mesesConDatos()[2].mes)",
     "transferir": "abrirRegistrar({ tipo: 'Transferencia' })", "editar": "abrirMovimiento(datos.movimientos[0])",
     "cuadrar": "abrirCuadrar(datos.cuentas[0])", "cuenta nueva": "abrirCuentaNueva()", "cdt": "abrirNuevoCDT(datos.cuentas[0])",
     "cerrar cdt": "abrirCierreCDT(datos.cuentas[3])", "mes": "abrirMes(datos.resumen.meses[10])", "categoria": "abrirCategoria(datos.categorias[0])",
@@ -552,7 +584,7 @@ DESBORDES = """var W = innerWidth, malos = [];
     if (!e.offsetParent || e.closest('svg, .otra-fecha')) return;
     var b = e.getBoundingClientRect(), s = getComputedStyle(e);
     if (b.width && (b.right > W + 1 || b.left < -1)) malos.push('se sale: ' + e.className + ' ' + e.textContent.trim().slice(0, 30));
-    if (!e.children.length && e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.display !== 'inline' && s.textOverflow !== 'ellipsis' && !/INPUT|SELECT/.test(e.tagName))
+    if (!e.children.length && e.clientWidth && e.scrollWidth > e.clientWidth + 1 && s.display !== 'inline' && !/INPUT|SELECT/.test(e.tagName))
       malos.push('cortado: ' + e.textContent.trim().slice(0, 40));
   }); return malos.slice(0, 5)"""
 

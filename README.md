@@ -43,6 +43,13 @@ powershell -ExecutionPolicy Bypass -File .\desplegar.ps1     # (o directamente: 
 Luego en el editor: **Implementar > Administrar implementaciones > ✏ (editar) > Versión: Nueva versión > Implementar**.
 La URL `/exec` no cambia.
 
+### Volver a la versión anterior
+
+En **Administrar implementaciones > ✏**, elige la versión anterior y vuelve a
+implementar: la URL no cambia. Las hojas siguen sirviendo, porque las columnas que
+agregó la v13 van al final y la v12.5 no las lee. Pero **no reordenes cuentas en la
+v12.5**: no mueve esas columnas, y el banco quedaría en la cuenta equivocada.
+
 ## Compartir la app (cada quien con sus datos)
 
 La app se ejecuta **como quien la abre** (`USER_ACCESSING`), así que cada
