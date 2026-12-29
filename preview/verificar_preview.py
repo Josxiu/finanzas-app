@@ -376,6 +376,23 @@ def actualizar(a):
     a.igual("sin bancos, una fila por cuenta", a.js("return $('lista-cuentas').children.length"), 2)
     a.registrar("Gasto", "5000", "Efectivo", categoria="Comida")
     a.igual("y se puede registrar", a.saldo("Efectivo"), 75000)
+    # En hojas de antes, una categoría de todos los días puede decir "Transferencia"
+    a.js("""var h = simulador.libro.getSheetByName('Categorias');
+        h.getRange(1, 1, h.getLastRow(), 2).getValues().forEach(function (f, i) { if (f[0] === 'Familia') h.getRange(i + 1, 2).setValue('Transferencia') })""")
+    a.tocar("#btn-refrescar")
+    a.quieta()
+    a.igual("la hoja la tiene así", a.js("return categoriaPorNombre('Familia').tipoSugerido"), "Transferencia")
+    a.tocar("#btn-registrar")
+    a.hasta("return vistaActual === 'registrar'")
+    a.tocar_texto("#lista-categorias .cat", "Más")
+    a.tocar_texto("#lista-categorias .cat", "Familia")
+    a.igual("se puede elegir", a.js("return catSel"), "Familia")
+    a.tocar("#reg-volver")
+    a.hasta("return vistaActual === 'resumen'")
+    a.js("catSel = ''")
+    a.registrar("Gasto", "1000", "Efectivo", categoria="Comida")
+    a.js("datos.movimientos[0].categoria = 'Familia'; renderRegistrar()")
+    a.ok("y si se usa, sale entre las primeras", "Familia" in a.texto("lista-categorias"))
 
     # La copia que guardaba v12.5 no tiene bancos, avisos ni gasto por día
     vieja = a.js("""var v = JSON.parse(JSON.stringify(datos));

@@ -11,6 +11,7 @@ var catSel = '';
 var catsAbiertas = false;  // ¿se ven todas las categorías, o solo las más usadas?
 var CATS_A_LA_VISTA = 7;   // con "Más", dos filas de cuatro
 var CATS_PARA_BUSCADOR = 12;
+var CAT_ENTRE_CUENTAS = 'Entre cuentas'; // de cuando transferir llevaba categoría; ya no se ofrece
 
 /** Los que mueven plata de una cuenta a otra: ni gastan ni entran. */
 function esDoble(tipo) { return tipo === 'Transferencia' || tipo === 'Pago tarjeta'; }
@@ -21,7 +22,7 @@ function elegirTipo(tipo) {
   // Soltar la categoría si no va con el tipo nuevo: si no, un ingreso quedaría
   // marcado como Comida
   var cat = datos && datos.categorias.filter(function (c) { return c.categoria === catSel; })[0];
-  if (cat && cat.tipoSugerido && cat.tipoSugerido !== tipo) catSel = '';
+  if (cat && !esDelGrupo(cat, '') && cat.tipoSugerido !== tipo) catSel = '';
   catsAbiertas = false;
   $('btn-guardar').textContent = 'Guardar ' + VERBO[tipo];
   renderRegistrar();
@@ -161,12 +162,11 @@ function botonCategoria(c, alTocar) {
  */
 function renderCategorias() {
   var ocultas = datos.catsOcultas || [];
-  // 'Transferencia' es de una categoría vieja, de cuando mover plata llevaba una
   var todas = datos.categorias.filter(function (c) {
-    return c.categoria === catSel || (ocultas.indexOf(c.categoria) < 0 && c.tipoSugerido !== 'Transferencia');
+    return c.categoria === catSel || (ocultas.indexOf(c.categoria) < 0 && c.categoria !== CAT_ENTRE_CUENTAS);
   });
   var usos = {};
-  datos.movimientos.forEach(function (m) { if (m.categoria) usos[m.categoria] = (usos[m.categoria] || 0) + 1; });
+  datos.movimientos.forEach(function (m) { if (m.tipo === tipoSel) usos[m.categoria] = (usos[m.categoria] || 0) + 1; });
   var porUso = function (a, b) { return (usos[b.categoria] || 0) - (usos[a.categoria] || 0); };
   var boton = function (c) {
     var b = botonCategoria(c, function () {
@@ -187,7 +187,10 @@ function renderCategorias() {
 
   $('cat-buscar-wrap').hidden = !catsAbiertas || todas.length <= CATS_PARA_BUSCADOR;
   if (!catsAbiertas) {
-    var propias = todas.filter(function (c) { return c.tipoSugerido === tipoSel; }).sort(porUso);
+    // Las de este tipo, y también las que se usan así aunque la hoja sugiera otra cosa
+    var propias = todas.filter(function (c) {
+      return c.tipoSugerido === tipoSel || (usos[c.categoria] && c.categoria !== 'Ajuste');
+    }).sort(porUso);
     var visibles = propias.slice(0, CATS_A_LA_VISTA);
     // La elegida se ve siempre, aunque no esté entre las primeras
     if (catSel && !visibles.some(function (c) { return c.categoria === catSel; })) {
