@@ -105,8 +105,10 @@ function bloqueCDT(c) {
     partes.push(nodo('div', 'par plazos', [nodo('span', '', 'Desde el ' + diaMes(c.apertura)),
       nodo('span', faltan <= DIAS_AVISO_CDT && !c.cerrada ? 'vence' : 'suave', c.cerrada ? 'Cerrado' : mayuscula(textoVence(faltan)) + (Math.abs(faltan) > 1 ? ', el ' + diaMes(c.vence) : ''))]));
   }
+  var capital = c.invertido === undefined ? c.saldo : c.invertido; // los datos guardados de antes no lo traen
+  if (!c.cerrada && Math.abs(capital - c.saldo) >= 1) partes.push(par('Invertido', fmtNativo(capital, c.moneda)));
   if (c.tasaEA > 0) partes.push(par('Tasa', Number(c.tasaEA).toLocaleString('es-CO') + ' % EA'));
-  if (completo && !c.cerrada) partes.push(par('Ganancia estimada', fmtSigno(Math.round(gananciaCDT(c.saldo, c.tasaEA, c.apertura, c.vence)), c.moneda)));
+  if (completo && !c.cerrada) partes.push(par('Ganancia estimada', fmtSigno(Math.round(gananciaCDT(capital, c.tasaEA, c.apertura, c.vence)), c.moneda)));
   if (!c.cerrada) {
     var b = nodo('button', 'btn sec', completo ? 'Cerrar CDT' : 'Completar la tasa y las fechas');
     b.onclick = function () { if (completo) abrirCierreCDT(c); else abrirCuentaEditar(c); };

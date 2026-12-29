@@ -47,6 +47,20 @@ function calcularSaldos_(cuentas, movimientos, hastaFechaExclusiva) {
 }
 
 /**
+ * Lo que se puso en un CDT: su saldo sin los intereses (ni descuentos) que ya se
+ * hayan anotado. La ganancia se estima sobre esto; sobre el saldo, crecería con
+ * cada interés que se registre.
+ */
+function capitalInvertido_(cdt, saldo, movimientos) {
+  movimientos.forEach(function (m) {
+    if (m.cuenta !== cdt.cuenta || m.fecha < cdt.fechaCorte) return;
+    if (m.tipo === 'Ingreso') saldo -= m.valor;
+    else if (m.tipo === 'Gasto') saldo += m.valor;
+  });
+  return Math.round(saldo * 100) / 100;
+}
+
+/**
  * Saldo de cada cuenta al INICIO de cada mes pedido, en UNA sola pasada.
  *
  * Reemplaza a llamar calcularSaldos_ una vez por mes (13 recorridos completos

@@ -298,7 +298,15 @@ def cdt(a):
     """Abrir y cerrar un CDT, y el aviso de que vence."""
     a.abrir()
     a.ok("avisa del que está por vencer", "vence en 5 días" in a.texto("avisos"))
+    ganancia = "return document.querySelector('#cd-productos .cdt').textContent.match(/Ganancia estimada(.*?)Cerrar/)[1]"
+    a.js("abrirCuenta(cuentaPorNombre('CDT Morada'))")
+    antes = a.js(ganancia)
     patrimonio, morada = a.js("return datos.patrimonio"), a.saldo("Morada")
+    a.js("irA('resumen'); cuentaPorNombre('CDT Morada').saldo += 40000")
+    a.js("abrirCuenta(cuentaPorNombre('CDT Morada'))")
+    a.igual("con intereses anotados, la estimación no cambia", a.js(ganancia), antes)
+    a.ok("y dice cuánto se invirtió", "Invertido" in a.texto("cd-productos"))
+    a.js("cuentaPorNombre('CDT Morada').saldo -= 40000; irA('resumen')")
     a.tocar("#btn-agregar-cuenta")
     a.tocar_texto("#ml-lista .fila", "Un CDT")
     a.elegir("cdt-origen", "Morada")

@@ -170,6 +170,7 @@ function calcularDatos_(yaLeido) {
   cuentas.forEach(function (c) {
     c.saldo = saldos[c.cuenta];             // en la moneda de la cuenta
     c.saldoCOP = c.saldo * c.tasa;          // equivalente consolidado
+    if (c.producto === 'CDT') c.invertido = capitalInvertido_(c, c.saldo, movimientos);
     patrimonio += c.saldoCOP;
   });
   anotarControlResumen_(ss, config, cuentas, hoyISO); // para que Resumen compruebe sus cuentas

@@ -128,6 +128,14 @@ igual('numero_ negativo con miles', contexto.numero_('-69.009,98'), -69009.98);
 igual('numero_ con basura devuelve 0', contexto.numero_('N/A'), 0);
 igual('numero_ pasa números tal cual', contexto.numero_(42), 42);
 
+console.log('\n--- capitalInvertido_ (v13) ---');
+const cdt = { cuenta: 'CDT', fechaCorte: '2026-11-03' };
+igual('los intereses anotados no cuentan como capital', contexto.capitalInvertido_(cdt, 1080, [
+  { fecha: '2026-11-03', cuenta: 'Banco', cuentaDestino: 'CDT', tipo: 'Transferencia', valor: 1000 },
+  { fecha: '2026-11-30', cuenta: 'CDT', tipo: 'Ingreso', valor: 100 },
+  { fecha: '2026-11-30', cuenta: 'CDT', tipo: 'Gasto', valor: 20 }
+]), 1000);
+
 console.log('\n--- textoLimitado_ (v10) ---');
 check('recorta espacios', contexto.textoLimitado_('  hola  ', 10, 'x') === 'hola');
 let lanzo = false;
