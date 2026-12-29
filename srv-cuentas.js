@@ -8,15 +8,11 @@
 
 /** Crea una cuenta nueva: arranca HOY con el saldo que se indique. */
 function agregarCuenta(c) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var nombre = textoLimitado_(c && c.cuenta, 60, 'El nombre de la cuenta');
     if (!nombre) throw new Error('Escribe el nombre de la cuenta.');
 
-    var existentes = leerCuentas_(ss);
-    var repetida = existentes.some(function (x) {
+    var repetida = leerCuentas_(ss).some(function (x) {
       return x.cuenta.toLowerCase() === nombre.toLowerCase();
     });
     if (repetida) throw new Error('Ya existe una cuenta llamada "' + nombre + '".');
@@ -26,57 +22,124 @@ function agregarCuenta(c) {
     var tipo = c.tipo === 'Deuda' ? 'Deuda' : 'Activo';
     // Una deuda se guarda en negativo aunque el usuario escriba "cuánto debe"
     if (tipo === 'Deuda' && saldo > 0) saldo = -saldo;
-    var color = /^#[0-9A-Fa-f]{6}$/.test(String(c.color || '')) ? c.color : '#1A73E8';
-    var moneda = MONEDAS_VALIDAS.indexOf(String(c.moneda || '').trim()) >= 0 ? String(c.moneda).trim() : 'COP';
-    var hoy = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-
-    // Insertar DESPUÉS de la última cuenta real: al final de la hoja hay una
-    // fila de nota explicativa que no debe quedar en medio.
-    var hoja = ss.getSheetByName('Cuentas');
-    var filas = hoja.getDataRange().getValues();
-    var ultima = 1;
-    for (var i = 1; i < filas.length; i++) {
-      if (filas[i][0] && (filas[i][1] || filas[i][1] === 0) && filas[i][1] !== '') ultima = i + 1;
-    }
-    hoja.insertRowAfter(ultima);
-    // Nombre y nota como texto plano: un "=" al inicio no debe volverse fórmula
-    escribirTextoPlano_(hoja.getRange(ultima + 1, 1), [[nombre]]);
-    hoja.getRange(ultima + 1, 2).setValue(saldo);
-    escribirTextoPlano_(hoja.getRange(ultima + 1, 4, 1, 4),
-      [[color, textoLimitado_(c.nota, 120, 'La nota'), tipo, moneda]]);
-    escribirFechaTexto_(hoja.getRange(ultima + 1, 3), hoy);
+    crearFilaDeCuenta_(ss, {
+      cuenta: nombre,
+      saldoInicial: saldo,
+      fechaCorte: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'),
+      color: /^#[0-9A-Fa-f]{6}$/.test(String(c.color || '')) ? c.color : '#1A73E8',
+      nota: textoLimitado_(c.nota, 120, 'La nota'),
+      tipo: tipo,
+      moneda: MONEDAS_VALIDAS.indexOf(String(c.moneda || '').trim()) >= 0 ? String(c.moneda).trim() : 'COP',
+      banco: c.banco, producto: c.producto, tasaEA: c.tasaEA, apertura: c.apertura, vence: c.vence
+    });
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
+  });
+}
+
+/**
+ * Agrega la fila de una cuenta (ya validada) DESPUÉS de la última cuenta real:
+ * al final de la hoja puede haber una nota explicativa que no debe quedar en medio.
+ */
+function crearFilaDeCuenta_(ss, c) {
+  var extras = datosExtra_(c);
+  var hoja = ss.getSheetByName('Cuentas');
+  var ultima = 1;
+  hoja.getDataRange().getValues().forEach(function (f, i) {
+    if (i > 0 && esFilaDeCuenta_(f)) ultima = i + 1;
+  });
+  hoja.insertRowAfter(ultima);
+  // Nombre y nota como texto plano: un "=" al inicio no debe volverse fórmula
+  escribirTextoPlano_(hoja.getRange(ultima + 1, 1), [[c.cuenta]]);
+  hoja.getRange(ultima + 1, 2).setValue(c.saldoInicial);
+  escribirTextoPlano_(hoja.getRange(ultima + 1, 4, 1, 4), [[c.color, c.nota || '', c.tipo, c.moneda]]);
+  escribirFechaTexto_(hoja.getRange(ultima + 1, 3), c.fechaCorte);
+  escribirExtras_(ss, ultima + 1, extras);
+}
+
+/** Fila (1-based) de una cuenta por su nombre exacto. Lanza Error si no está. */
+function filaDeCuenta_(ss, nombre) {
+  var filas = ss.getSheetByName('Cuentas').getDataRange().getValues();
+  for (var i = 1; i < filas.length; i++) {
+    if (String(filas[i][0]) === String(nombre)) return i + 1;
+  }
+  throw new Error('La cuenta "' + nombre + '" no existe en la hoja Cuentas.');
+}
+
+/**
+ * Valida los datos de banco y CDT que vengan en `c` (los que no vengan se dejan
+ * como están) y los devuelve con el nombre de su columna: { Banco: 'Nu', ... }.
+ */
+function datosExtra_(c) {
+  var e = {};
+  if (c.banco !== undefined) e.Banco = textoLimitado_(c.banco, 40, 'El banco');
+  if (c.producto !== undefined) {
+    if (c.producto && PRODUCTOS_VALIDOS.indexOf(c.producto) < 0) throw new Error('Producto inválido: "' + c.producto + '".');
+    e.Producto = c.producto || '';
+  }
+  if (c.tasaEA !== undefined) {
+    var tasa = c.tasaEA === '' || c.tasaEA === null ? '' : Number(c.tasaEA);
+    if (tasa !== '' && !(tasa >= 0 && tasa <= 100)) throw new Error('La tasa debe ser un porcentaje entre 0 y 100.');
+    e.TasaEA = tasa;
+  }
+  [['apertura', 'Apertura'], ['vence', 'Vence']].forEach(function (par) {
+    var v = c[par[0]];
+    if (v === undefined) return;
+    if (v && !esFechaISO_(v)) throw new Error('La fecha "' + v + '" no es válida.');
+    e[par[1]] = v || '';
+  });
+  if (e.Apertura && e.Vence && e.Vence <= e.Apertura) throw new Error('El CDT debe vencer después de abrirse.');
+  if (c.cerrada !== undefined) e.Estado = c.cerrada ? 'Cerrada' : '';
+  return e;
+}
+
+/** Escribe esos datos en la fila de una cuenta. */
+function escribirExtras_(ss, fila, extras) {
+  var nombres = Object.keys(extras);
+  if (!nombres.length) return;
+  asegurarColumnasExtra_(ss);
+  var hoja = ss.getSheetByName('Cuentas');
+  var pos = columnasExtra_(hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0]);
+  nombres.forEach(function (n) {
+    escribirTextoPlano_(hoja.getRange(fila, pos[n] + 1), [[extras[n]]]);
+  });
+}
+
+/**
+ * Lleva el nombre nuevo de una cuenta a los demás sitios que la nombran: los
+ * recurrentes (si no, dejarían de crearse) y la lista de disponibles de Config.
+ */
+function propagarCuenta_(ss, viejo, nuevo) {
+  var hoja = ss.getSheetByName('Recurrentes');
+  if (hoja && hoja.getLastRow() > 1) {
+    var rango = hoja.getRange(2, 5, hoja.getLastRow() - 1, 2); // Cuenta, CuentaDestino
+    var vals = rango.getValues();
+    var hubo = false;
+    vals.forEach(function (f) {
+      [0, 1].forEach(function (k) { if (String(f[k]) === viejo) { f[k] = nuevo; hubo = true; } });
+    });
+    if (hubo) escribirTextoPlano_(rango, vals);
+  }
+  var lista = String(leerConfigClaves_(ss).CuentasDisponibles || '').split('|');
+  if (lista.indexOf(viejo) >= 0) {
+    lista[lista.indexOf(viejo)] = nuevo;
+    escribirConfigClave_(ss.getSheetByName('Config'), 'CuentasDisponibles', lista.join('|'));
   }
 }
 
 /** Elimina una cuenta SOLO si ningún movimiento la usa (si no, rompería el historial). */
 function eliminarCuenta(nombre) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var enUso = leerMovimientos_(ss).some(function (m) {
       return m.cuenta === nombre || m.cuentaDestino === nombre;
     });
     if (enUso) {
       throw new Error('"' + nombre + '" tiene movimientos en el historial y no se puede eliminar sin romper los registros.');
     }
-    var hoja = ss.getSheetByName('Cuentas');
-    var filas = hoja.getDataRange().getValues();
-    for (var i = 1; i < filas.length; i++) {
-      if (String(filas[i][0]) === String(nombre)) {
-        hoja.deleteRow(i + 1);
-        SpreadsheetApp.flush();
-        return getDatos(true);
-      }
-    }
-    throw new Error('La cuenta "' + nombre + '" no existe en la hoja Cuentas.');
-  } finally {
-    lock.releaseLock();
-  }
+    ss.getSheetByName('Cuentas').deleteRow(filaDeCuenta_(ss, nombre));
+    SpreadsheetApp.flush();
+    return getDatos(true);
+  });
 }
 
 
@@ -90,20 +153,12 @@ function eliminarCuenta(nombre) {
  * Acepta también el formato viejo editarCuenta(nombre, numero) por si acaso.
  */
 function editarCuenta(nombreActual, cambios) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     if (typeof cambios !== 'object' || cambios === null) cambios = { saldoInicial: cambios };
 
     var hoja = ss.getSheetByName('Cuentas');
-    var filas = hoja.getDataRange().getValues();
-    var fila = -1;
-    for (var i = 1; i < filas.length; i++) {
-      if (String(filas[i][0]) === String(nombreActual)) { fila = i + 1; break; }
-    }
-    if (fila < 0) throw new Error('La cuenta "' + nombreActual + '" no existe en la hoja Cuentas.');
-    var actual = filas[fila - 1];
+    var fila = filaDeCuenta_(ss, nombreActual);
+    var actual = hoja.getRange(fila, 1, 1, 7).getValues()[0];
 
     var nombreNuevo = String(cambios.nombre || '').trim() || String(nombreActual);
     if (nombreNuevo.toLowerCase() !== String(nombreActual).toLowerCase()) {
@@ -128,9 +183,11 @@ function editarCuenta(nombreActual, cambios) {
       ? (MONEDAS_VALIDAS.indexOf(String(cambios.moneda).trim()) >= 0 ? String(cambios.moneda).trim() : 'COP')
       : (String(actual[6] || '').trim() || 'COP');
 
+    var extras = datosExtra_(cambios);
     escribirTextoPlano_(hoja.getRange(fila, 1), [[nombreNuevo]]);
     hoja.getRange(fila, 2).setValue(saldo);
     escribirTextoPlano_(hoja.getRange(fila, 4, 1, 4), [[color, nota, tipo, moneda]]);
+    escribirExtras_(ss, fila, extras);
 
     // Propagar el rename a Movimientos (columnas C = Cuenta, E = CuentaDestino)
     if (nombreNuevo !== String(nombreActual)) {
@@ -145,12 +202,11 @@ function editarCuenta(nombreActual, cambios) {
         });
         if (hubo) escribirTextoPlano_(rango, vals);
       }
+      propagarCuenta_(ss, String(nombreActual), nombreNuevo);
     }
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /**
@@ -159,22 +215,22 @@ function editarCuenta(nombreActual, cambios) {
  * (no toca la fila de nota del final ni nada más).
  */
 function reordenarCuentas(nombresEnOrden) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var hoja = ss.getSheetByName('Cuentas');
     var filas = hoja.getDataRange().getValues();
 
+    var ancho = filas[0].length;
+    var formulas = hoja.getDataRange().getFormulas();
+
     var posiciones = [], datosPorNombre = {};
     for (var i = 1; i < filas.length; i++) {
-      var f = filas[i];
-      if (!f[0]) continue;
-      if (!f[1] && f[1] !== 0) continue;
+      if (!esFilaDeCuenta_(filas[i])) continue;
       posiciones.push(i + 1);
-      var copia = f.slice(0, 7); // hasta la columna Moneda
-      while (copia.length < 7) copia.push('');
-      datosPorNombre[String(f[0])] = copia;
+      // La fila ENTERA, también las columnas que la persona haya agregado: si se
+      // movieran solo las de la app, quedarían en la cuenta equivocada.
+      datosPorNombre[String(filas[i][0])] = filas[i].map(function (v, k) {
+        return formulas[i][k] ? { formula: formulas[i][k] } : v;
+      });
     }
 
     if (!nombresEnOrden || nombresEnOrden.length !== posiciones.length ||
@@ -183,13 +239,17 @@ function reordenarCuentas(nombresEnOrden) {
     }
 
     nombresEnOrden.forEach(function (n, k) {
+      if (String(filas[posiciones[k] - 1][0]) === String(n)) return; // ya está en su sitio
+      var datos = datosPorNombre[n];
       // Los textos (nombre, nota...) se releyeron de la hoja sin apóstrofo: hay
       // que reescribirlos por el helper, o un nombre que empiece por '=' se ejecutaría
-      escribirTextoPlano_(hoja.getRange(posiciones[k], 1, 1, 7), [datosPorNombre[n]]);
+      escribirTextoPlano_(hoja.getRange(posiciones[k], 1, 1, ancho),
+        [datos.map(function (v) { return v && v.formula ? '' : v; })]);
+      datos.forEach(function (v, c) {
+        if (v && v.formula) hoja.getRange(posiciones[k], c + 1).setNumberFormat('General').setFormula(v.formula);
+      });
     });
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }

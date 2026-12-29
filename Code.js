@@ -17,6 +17,9 @@
  *   srv-categorias.js   categorías y presupuestos
  *   srv-config.js       hoja Config: moneda base, tasas y categorías ocultas
  *   srv-libro.js        qué hoja abre cada usuario (y crearla la primera vez)
+ *   srv-cdt.js          abrir y cerrar un CDT
+ *   srv-revision.js     filas escritas a mano: completar y avisar
+ *   srv-estructura.js   poner al día la hoja de cada persona (columnas, listas)
  *   srv-resumen.js      la pestaña Resumen de la hoja (fórmulas para mirar)
  */
 
@@ -123,28 +126,33 @@ function calcularDatos_() {
   // otra (el .xlsx importado venía en GMT-7), una fecha tecleada a mano en la
   // hoja podría leerse como el día anterior. Se corrige una sola vez.
   if (ss.getSpreadsheetTimeZone() !== TZ) ss.setSpreadsheetTimeZone(TZ);
-  asegurarColumnaTipo_(ss);          // columna Activo/Deuda (solo escribe la primera vez)
-  asegurarColumnaMoneda_(ss);        // columna COP/USD/EUR (idem)
-  asegurarColumnaValorDestino_(ss);  // columna para transferencias entre monedas
-  asegurarColumnaUid_(ss);           // columna para la cola de pendientes (offline)
-  asegurarHojaConfig_(ss);           // hoja de tasas de cambio
   var hoyISO = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  recordarTasas_(ss, hoyISO);        // guarda la tasa del día por si mañana falla
 
-  // Los movimientos que se repiten cada mes se crean al abrir la app, antes de
-  // leer nada (así el resumen ya los incluye). Es idempotente por mes.
-  generarRecurrentes_(ss, hoyISO);
+  // Todo lo que ESCRIBE al abrir va junto y con candado. Si otra llamada lo
+  // tiene (la primera carga dispara varias), ella lo está haciendo: esta sigue
+  // y muestra lo que haya. Sin el candado, dos aperturas a la vez podían crear
+  // el mismo recurrente dos veces.
+  siHayCandado_(function () {
+    var claves = leerConfigClaves_(ss);
+    asegurarEstructura_(ss, claves);     // columnas y listas (solo tras actualizar)
+    recordarTasas_(ss, hoyISO);          // la tasa del día, por si mañana falla
+    generarRecurrentes_(ss, hoyISO);     // lo que se repite cada mes
+    asegurarResumen_(ss, claves);        // la pestaña Resumen (idem estructura)
+  });
 
+  var config = filasDeConfig_(ss);
+  var tasas = tasasDe_(config);
+  var claves = clavesDe_(config);
   var cuentas = leerCuentas_(ss);
   var categorias = leerCategorias_(ss);
-  var movimientos = leerMovimientos_(ss);
-  var tasas = leerTasas_(ss);
-  var claves = leerConfigClaves_(ss);
+  // Las filas escritas a mano en la hoja se completan aquí (srv-revision.js)
+  var revision = siHayCandado_(function () { return leerYRevisarMovimientos_(ss, cuentas, true); }) ||
+    leerYRevisarMovimientos_(ss, cuentas, false);
+  var movimientos = revision.movimientos;
   var monedaBase = MONEDAS_VALIDAS.indexOf(String(claves.MonedaBase || 'COP')) >= 0
-    ? String(claves.MonedaBase) : 'COP';
+    ? String(claves.MonedaBase || 'COP') : 'COP';
   var catsOcultas = String(claves.CatsOcultas || '').split('|')
     .map(function (s) { return s.trim(); }).filter(function (s) { return s; });
-  asegurarResumen_(ss, claves);      // la pestaña Resumen (solo trabaja si falta o cambió)
 
   // Tasa a COP de cada cuenta según su moneda (COP = 1). Todo lo consolidado
   // (patrimonio, resumen, evolución) se muestra en COP con estas tasas.
@@ -223,6 +231,7 @@ function calcularDatos_() {
     // desde su URL de export, aprovechando la sesión de Google del usuario.
     csvUrl: ss.getUrl().replace(/\/edit.*$/, '') +
       '/export?format=csv&gid=' + ss.getSheetByName('Movimientos').getSheetId(),
+    avisosHoja: revision.avisos.slice(0, 20), // filas mal escritas en Movimientos
     hoy: hoy
   };
 }

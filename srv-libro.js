@@ -122,9 +122,8 @@ function crearLibroNuevo_() {
   ss.setSpreadsheetTimeZone(TZ);
 
   var cuentas = ss.getSheets()[0].setName('Cuentas');
-  cuentas.getRange(1, 1, 1, 7).setValues([[
-    'Cuenta', 'SaldoInicial', 'FechaCorte', 'Color', 'Nota', 'Tipo', 'Moneda'
-  ]]);
+  var columnas = ['Cuenta', 'SaldoInicial', 'FechaCorte', 'Color', 'Nota', 'Tipo', 'Moneda'].concat(COLUMNAS_EXTRA);
+  cuentas.getRange(1, 1, 1, columnas.length).setValues([columnas]);
 
   var cats = ss.insertSheet('Categorias');
   cats.getRange(1, 1, 1, 3).setValues([['Categoria', 'TipoSugerido', 'Icono']]);

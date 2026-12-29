@@ -19,45 +19,31 @@
  */
 
 // Súbelo cuando cambien las fórmulas o el diseño: cada hoja se rehace al abrir.
-var RESUMEN_VERSION = '4';
+var RESUMEN_VERSION = '5';
 
 // Marca que distingue NUESTRA pestaña de una "Resumen" que la persona ya tuviera.
 var RESUMEN_META = 'finanzasApp.resumen';
 
 // Fila donde empieza la lista de cuentas (la llena una fórmula que se desborda
 // hacia abajo, por eso los totales van arriba y no al final).
-var RESUMEN_FILA_CUENTAS = 13;
+var RESUMEN_FILA_CUENTAS = 14;
 
 /**
  * Crea o rehace la pestaña si falta o es de otra versión. Barato cuando ya está
  * al día (una lectura de Config que ya se hizo y un getSheetByName).
  *
- * El candado es con tryLock(0): si otra llamada ya la está creando (la primera
- * carga dispara varias a la vez), esta sigue sin esperar. Y como las escrituras
- * de la app llaman getDatos con su propio candado tomado, esperar aquí podría
- * trabarlas; mejor que la pestaña se cree en la siguiente apertura.
+ * Corre dentro del mantenimiento de calcularDatos_, que ya tiene el candado.
  */
 function asegurarResumen_(ss, claves) {
   try {
     if (claves.ResumenVersion === RESUMEN_VERSION && claves.ResumenHoja &&
         ss.getSheetByName(claves.ResumenHoja)) return;
 
-    var lock = LockService.getUserLock();
-    if (!lock.tryLock(0)) return;
-    try {
-      var frescas = leerConfigClaves_(ss); // por si otra llamada la creó mientras tanto
-      if (frescas.ResumenVersion === RESUMEN_VERSION && frescas.ResumenHoja &&
-          ss.getSheetByName(frescas.ResumenHoja)) return;
-      var nombre = construirResumen_(ss);
-      var config = ss.getSheetByName('Config');
-      escribirConfigClave_(config, 'ResumenHoja', nombre);
-      escribirConfigClave_(config, 'ResumenVersion', RESUMEN_VERSION);
-      claves.ResumenHoja = nombre;
-      claves.ResumenVersion = RESUMEN_VERSION;
-      SpreadsheetApp.flush();
-    } finally {
-      lock.releaseLock();
-    }
+    var nombre = construirResumen_(ss);
+    var config = ss.getSheetByName('Config');
+    escribirConfigClave_(config, 'ResumenHoja', nombre);
+    escribirConfigClave_(config, 'ResumenVersion', RESUMEN_VERSION);
+    SpreadsheetApp.flush();
   } catch (e) {
     console.error('No se pudo crear la pestaña Resumen: ' + e.message);
   }
@@ -121,23 +107,21 @@ function construirResumen_(ss) {
     hoja.addDeveloperMetadata(RESUMEN_META, RESUMEN_VERSION);
   }
 
-  // setFormula entiende las fórmulas según el idioma de la hoja: en una hoja en
-  // español los argumentos van con ";" y las de aquí (con ",") salían #ERROR!.
-  // Se escriben con la hoja en inglés un momento; al devolverle su idioma,
-  // Google traduce las fórmulas ya guardadas y siguen funcionando.
-  var idioma = ss.getSpreadsheetLocale();
-  if (idioma !== 'en_US') ss.setSpreadsheetLocale('en_US');
-  try {
-    escribirContenidoResumen_(hoja);
-    SpreadsheetApp.flush();
-  } finally {
-    if (idioma !== 'en_US') ss.setSpreadsheetLocale(idioma);
-  }
+  var pos = columnasExtra_(ss.getSheetByName('Cuentas').getDataRange().getValues()[0]);
+  enIngles_(ss, function () { escribirContenidoResumen_(hoja, letraDeColumna_(pos.Producto)); });
   return hoja.getName();
 }
 
-/** Textos, fórmulas y formato de la pestaña (la hoja ya está vacía). */
-function escribirContenidoResumen_(hoja) {
+/** 0 -> 'A', 7 -> 'H', 26 -> 'AA'. */
+function letraDeColumna_(i) {
+  return (i >= 26 ? letraDeColumna_(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26);
+}
+
+/**
+ * Textos, fórmulas y formato de la pestaña (la hoja ya está vacía).
+ * `colProducto`: letra de la columna Producto de Cuentas.
+ */
+function escribirContenidoResumen_(hoja, colProducto) {
   var f = RESUMEN_FILA_CUENTAS;
   hoja.getRange('A1:B2').setValues([
     ['Resumen', ''],
@@ -146,19 +130,20 @@ function escribirContenidoResumen_(hoja) {
 
   // Totales
   hoja.getRange('A4:B4').setValues([['Totales (en COP)', '']]);
-  hoja.getRange('A5:A9').setValues([['Disponible'], ['Ahorro y otros'], ['Deudas'], ['Patrimonio'], ['Control']]);
+  hoja.getRange('A5:A10').setValues([['Disponible'], ['Ahorro y otros'], ['Deudas'], ['Patrimonio'], ['Control'], ['Filas por revisar']]);
   var rango = function (col) { return col + f + ':' + col; };
-  hoja.getRange('B5').setFormula('=IF(' + RESUMEN_F.disponibles + '="", "Elige tus cuentas disponibles en Config → CuentasDisponibles", ' +
+  hoja.getRange('B5').setFormula('=IF(COUNTIF(' + rango('C') + ', "Disponible")=0, "Marca en la app qué cuentas son disponibles", ' +
     'SUMIF(' + rango('C') + ', "Disponible", ' + rango('F') + '))');
   hoja.getRange('B6').setFormula('=SUMIF(' + rango('C') + ', "Ahorro y otros", ' + rango('F') + ')');
   hoja.getRange('B7').setFormula('=SUMIF(' + rango('C') + ', "Deuda", ' + rango('F') + ')');
   hoja.getRange('B8').setFormula('=SUM(' + rango('F') + ')');
   hoja.getRange('B9').setFormula(formulaControlResumen_(rango('E')));
+  hoja.getRange('B10').setFormula(formulaRevisarResumen_());
 
   // Saldos por cuenta
   hoja.getRange(f - 2, 1).setValue('Saldos por cuenta');
   hoja.getRange(f - 1, 1, 1, 6).setValues([['Cuenta', 'Tipo', 'Grupo', 'Moneda', 'Saldo', 'Saldo en COP']]);
-  hoja.getRange(f, 1).setFormula(formulaSaldosResumen_());
+  hoja.getRange(f, 1).setFormula(formulaSaldosResumen_(colProducto));
 
   // Neto de cada mes
   hoja.getRange('H3').setValue('Neto de cada mes (en COP)');
@@ -238,7 +223,7 @@ function letTasaMovimiento_() {
 }
 
 /** Lista de cuentas: Cuenta | Tipo | Grupo | Moneda | Saldo | Saldo en COP. */
-function formulaSaldosResumen_() {
+function formulaSaldosResumen_(colProducto) {
   return '=ARRAYFORMULA(LET(' +
     'ok, (Cuentas!A2:A<>"")*(Cuentas!B2:B<>""), ' +
     'IF(SUM(ok)=0, "Todavía no hay cuentas: créalas desde la app", LET(' +
@@ -251,9 +236,13 @@ function formulaSaldosResumen_() {
     'signo, (tp="Ingreso")-(tp="Gasto")-esT, ' +
     'entra, IF(ISNUMBER(vd)*(vd>0), vd, v), ' +
     'sal, MAP(cu, ini, co, LAMBDA(c, i, k, i + SUMPRODUCT(vale*(fe>=k)*((mc=c)*signo*v + (md=c)*esT*entra)))), ' +
+    // El grupo sale de la columna Producto. Quien no la haya llenado sigue con
+    // su lista CuentasDisponibles de Config, como antes de v13.
+    'pr, FILTER(Cuentas!' + colProducto + '2:' + colProducto + '&"", ok), ' +
     'lista, ' + RESUMEN_F.disponibles + ', ' +
-    'gr, MAP(cu, ti, LAMBDA(c, t, IF(t="Deuda", "Deuda", ' +
-      'IF(IFERROR(COUNTIF(SPLIT(lista, "|"), c), 0)>0, "Disponible", "Ahorro y otros")))), ' +
+    'gr, MAP(cu, ti, pr, LAMBDA(c, t, p, IF(t="Deuda", "Deuda", ' +
+      'IF(p<>"", IF(p="Disponible", "Disponible", "Ahorro y otros"), ' +
+      'IF(IFERROR(COUNTIF(SPLIT(lista, "|"), c), 0)>0, "Disponible", "Ahorro y otros"))))), ' +
     'tasaDe, ' + RESUMEN_F.tasa + ', ' +
     'cop, MAP(sal, mo, LAMBDA(s, m, s*tasaDe(m))), ' +
     'HSTACK(cu, ti, gr, mo, sal, cop)))))';
@@ -304,4 +293,18 @@ function formulaControlResumen_(rangoSaldos) {
     'IF(ctrl="", "Abre la app una vez para comprobar", ' +
     'IF(ABS(suma-N(ctrl))<0.01, "✓ Cuadra con la app (revisado "&fecha&")", ' +
     '"⚠ No cuadra con la app (diferencia "&ROUND(suma-N(ctrl), 2)&"). Si registraste fuera de la app, ábrela para volver a comprobar."))))';
+}
+
+/** Qué filas de Movimientos tienen algo mal: la misma regla de srv-revision.js. */
+function formulaRevisarResumen_() {
+  var tipos = TIPOS_VALIDOS.map(function (t) { return '(tp="' + t + '")'; }).join('+');
+  return '=ARRAYFORMULA(LET(' +
+    letMovimientos_() +
+    'hay, (id<>"")+(mc<>"")+(tp<>"")+(v<>"")>0, ' +
+    'doble, (tp="Transferencia")+(tp="Pago tarjeta"), ' +
+    'esCuenta, LAMBDA(x, ISNUMBER(MATCH(x, Cuentas!A2:A, 0))), ' +
+    'mala, hay*(((id="")+NOT(REGEXMATCH(fe, "^\\d{4}-\\d{2}-\\d{2}$"))+((' + tipos + ')=0)' +
+      '+NOT(esCuenta(mc))+doble*NOT(esCuenta(md))+NOT(ISNUMBER(v))+(N(v)<=0))>0), ' +
+    'IF(SUM(mala)=0, "✓ Ninguna", ' +
+    '"⚠ "&TEXTJOIN(", ", TRUE, FILTER(ROW(Movimientos!A2:A), mala))&". Abre la app para ver qué les falta")))';
 }

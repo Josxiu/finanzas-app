@@ -7,6 +7,9 @@
  * Todo lo de aquí es idempotente: agrega lo que falte sin pisar lo que ya haya.
  */
 
+// Hasta qué fila se busca sitio para una clave nueva en F/G
+var CONFIG_MAX_CLAVES = 30;
+
 /**
  * Garantiza la hoja Config. Dos zonas:
  *   A-D: tasas de cambio  Par | TasaAuto (GOOGLEFINANCE) | UltimaTasa | FechaTasa
@@ -68,9 +71,9 @@ function migrarTasaManual_(hoja) {
  */
 function recordarTasas_(ss, hoy) {
   var hoja = ss.getSheetByName('Config');
-  var n = hoja ? hoja.getLastRow() - 1 : 0;
+  var filas = filasDeConfig_(ss).slice(1);
+  var n = filas.length;
   if (n < 1) return;
-  var filas = hoja.getRange(2, 1, n, 4).getValues();
   var cambio = false;
   var nuevas = filas.map(function (f) {
     var auto = numero_(f[1]);
@@ -87,17 +90,21 @@ function recordarTasas_(ss, hoy) {
   rango.setValues(nuevas);
 }
 
-/** Lee el área clave-valor (columnas F/G) de Config: { MonedaBase, CatsOcultas }. */
-function leerConfigClaves_(ss) {
+/** Toda la hoja Config (tasas en A-D, claves en F-G). [] si no existe. */
+function filasDeConfig_(ss) {
   var hoja = ss.getSheetByName('Config');
+  return hoja ? hoja.getDataRange().getValues() : [];
+}
+
+/** El área clave-valor (columnas F/G): { MonedaBase, CatsOcultas, ... }. */
+function leerConfigClaves_(ss) { return clavesDe_(filasDeConfig_(ss)); }
+
+function clavesDe_(filas) {
   var claves = {};
-  if (!hoja) return claves;
-  var n = Math.min(20, hoja.getMaxRows());
-  var rango = hoja.getRange(1, 6, n, 2).getValues(); // F1:G(n)
-  for (var i = 0; i < rango.length; i++) {
-    var k = String(rango[i][0] || '').trim();
-    if (k) claves[k] = String(rango[i][1] == null ? '' : rango[i][1]);
-  }
+  filas.forEach(function (f) {
+    var k = String(f[5] || '').trim();
+    if (k) claves[k] = String(f[6] === null || f[6] === undefined ? '' : f[6]);
+  });
   return claves;
 }
 
@@ -107,7 +114,7 @@ function leerConfigClaves_(ss) {
  * fecha o "1" en número, y al leerla ya no es lo que se guardó.
  */
 function escribirConfigClave_(hoja, clave, valor) {
-  var n = Math.min(20, hoja.getMaxRows());
+  var n = Math.min(CONFIG_MAX_CLAVES, hoja.getMaxRows());
   var rango = hoja.getRange(1, 6, n, 2).getValues();
   var fila = -1;
   for (var i = 0; i < rango.length && fila < 0; i++) {
@@ -132,11 +139,10 @@ function escribirConfigClave_(hoja, clave, valor) {
  * tasa 0 la cuenta valdría 0 y desaparecería del patrimonio en silencio, así
  * que se marca `sinTasa` para que la UI avise.
  */
-function leerTasas_(ss) {
+function leerTasas_(ss) { return tasasDe_(filasDeConfig_(ss)); }
+
+function tasasDe_(filas) {
   var tasas = {};
-  var hoja = ss.getSheetByName('Config');
-  if (!hoja) return tasas;
-  var filas = hoja.getDataRange().getValues();
   for (var i = 1; i < filas.length; i++) {
     var par = String(filas[i][0] || '').trim();
     if (MONEDAS_VALIDAS.indexOf(par) < 0) continue;
@@ -154,10 +160,7 @@ function leerTasas_(ss) {
  * Si no es COP, exige que exista una tasa para poder convertir.
  */
 function guardarMonedaBase(codigo) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     asegurarHojaConfig_(ss);
     codigo = String(codigo || '').trim().toUpperCase();
     if (MONEDAS_VALIDAS.indexOf(codigo) < 0) throw new Error('Moneda no válida: ' + codigo);
@@ -170,17 +173,12 @@ function guardarMonedaBase(codigo) {
     escribirConfigClave_(ss.getSheetByName('Config'), 'MonedaBase', codigo);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Guarda la lista de categorías ocultas (no se ofrecen al registrar). */
 function guardarCatsOcultas(lista) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     asegurarHojaConfig_(ss);
     var arr = (lista && lista.length !== undefined && typeof lista !== 'string')
       ? lista : String(lista || '').split('|');
@@ -195,7 +193,5 @@ function guardarCatsOcultas(lista) {
     escribirConfigClave_(ss.getSheetByName('Config'), 'CatsOcultas', limpio.join('|'));
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }

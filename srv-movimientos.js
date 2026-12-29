@@ -10,31 +10,24 @@
 function validarMovimiento_(mov, ss) {
   if (!mov) throw new Error('No llegó ningún movimiento.');
 
-  var cuentasObj = leerCuentas_(ss);
-  var cuentas = cuentasObj.map(function (c) { return c.cuenta; });
+  var cuentas = leerCuentas_(ss);
   var categorias = leerCategorias_(ss).map(function (c) { return c.categoria; });
 
-  if (TIPOS_VALIDOS.indexOf(mov.tipo) < 0) throw new Error('Tipo inválido: "' + mov.tipo + '".');
-  if (cuentas.indexOf(mov.cuenta) < 0) throw new Error('La cuenta "' + mov.cuenta + '" no existe en la hoja Cuentas.');
-
-  var valor = Number(mov.valor);
-  if (!(valor > 0)) throw new Error('El valor debe ser un número mayor que cero.');
-  mov.valor = valor;
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(mov.fecha))) throw new Error('La fecha debe tener formato YYYY-MM-DD.');
+  var problemas = problemasDeMovimiento_(mov, cuentas);
+  if (problemas.length) {
+    var texto = problemas[0];
+    throw new Error(texto.charAt(0).toUpperCase() + texto.slice(1) + '.');
+  }
+  mov.valor = Number(mov.valor);
 
   mov.descripcion = textoLimitado_(mov.descripcion, 200, 'La descripción');
 
   var esDoble = (mov.tipo === 'Transferencia' || mov.tipo === 'Pago tarjeta');
   if (esDoble) {
-    if (!mov.cuentaDestino) throw new Error('Elige la cuenta destino.');
-    if (cuentas.indexOf(mov.cuentaDestino) < 0) throw new Error('La cuenta destino "' + mov.cuentaDestino + '" no existe.');
-    if (mov.cuentaDestino === mov.cuenta) throw new Error('Origen y destino no pueden ser la misma cuenta.');
-
     // Los dos tipos "dobles" tienen destino con sentido propio:
     // pagar deuda va HACIA una deuda; transferir va entre cuentas normales.
     var origen = null, destino = null;
-    cuentasObj.forEach(function (c) {
+    cuentas.forEach(function (c) {
       if (c.cuenta === mov.cuenta) origen = c;
       if (c.cuenta === mov.cuentaDestino) destino = c;
     });
@@ -86,19 +79,30 @@ function escribirMovimiento_(ss, mov) {
       if (n > maxId) maxId = n;
     });
   }
-  // Fila nueva al final. Las columnas de texto se escriben con formato '@'
-  // (escribirTextoPlano_) para que una descripción tipo "=1+1" quede literal y
-  // no se convierta en fórmula. La fecha va aparte, con su propio helper.
   var fila = hoja.getLastRow() + 1;
+  // Una hoja nueva trae 1000 filas: al llenarse hay que agregar más
+  if (fila > hoja.getMaxRows()) {
+    hoja.insertRowsAfter(hoja.getMaxRows(), 500);
+    formatoDeFilas_(hoja, fila, hoja.getMaxRows());
+  }
   hoja.getRange(fila, 1).setValue(maxId + 1);
-  escribirFechaTexto_(hoja.getRange(fila, 2), mov.fecha);
-  escribirTextoPlano_(hoja.getRange(fila, 3, 1, 5), [[
-    mov.cuenta, mov.tipo, mov.cuentaDestino, mov.categoria || '', mov.descripcion || ''
-  ]]);
-  hoja.getRange(fila, 8, 1, 2).setValues([[mov.valor, mov.valorDestino || '']]);
+  escribirDatosDeFila_(hoja, fila, mov);
   // UID de la cola de pendientes (vacío si el movimiento se creó con conexión)
   if (mov.uid) escribirTextoPlano_(hoja.getRange(fila, 10), [[String(mov.uid)]]);
   return maxId + 1;
+}
+
+/**
+ * Escribe las columnas B–I de una fila: todo menos el ID y el UID. El texto va
+ * como texto plano (una descripción "=1+1" no debe volverse fórmula) y la fecha
+ * con su propio helper.
+ */
+function escribirDatosDeFila_(hoja, fila, mov) {
+  escribirFechaTexto_(hoja.getRange(fila, 2), mov.fecha);
+  escribirTextoPlano_(hoja.getRange(fila, 3, 1, 5), [[
+    mov.cuenta, mov.tipo, mov.cuentaDestino || '', mov.categoria || '', mov.descripcion || ''
+  ]]);
+  hoja.getRange(fila, 8, 1, 2).setValues([[mov.valor, mov.valorDestino || '']]);
 }
 
 /**
@@ -110,64 +114,41 @@ function escribirMovimiento_(ss, mov) {
  * devuelve el estado tal cual en vez de duplicar el gasto.
  */
 function agregarMovimiento(mov) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000); // evita IDs duplicados si hay dos escrituras a la vez
-  try {
-    var ss = abrirLibro_();
-    if (mov && mov.uid) {
-      asegurarColumnaUid_(ss);
-      if (filaDeUid_(ss.getSheetByName('Movimientos'), mov.uid) > 0) {
-        return getDatos(true); // ya estaba: no se escribe nada
-      }
+  return conCandado_(function (ss) {
+    if (mov && filaDeUid_(ss.getSheetByName('Movimientos'), mov.uid) > 0) {
+      return getDatos(true); // ya estaba: no se escribe nada
     }
     escribirMovimiento_(ss, mov);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Edita el movimiento cuyo ID coincida y devuelve los datos actualizados. */
 function editarMovimiento(mov) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     mov = validarMovimiento_(mov, ss);
 
     var hoja = ss.getSheetByName('Movimientos');
     var fila = filaDeId_(hoja, mov.id);
     if (fila < 0) throw new Error('No encontré el movimiento con ID ' + mov.id + ' (¿lo borraron en la hoja?).');
 
-    // Texto con formato '@' (sin fórmulas) y números aparte, como al crear
-    escribirTextoPlano_(hoja.getRange(fila, 3, 1, 5), [[
-      mov.cuenta, mov.tipo, mov.cuentaDestino, mov.categoria || '', mov.descripcion || ''
-    ]]);
-    hoja.getRange(fila, 8, 1, 2).setValues([[mov.valor, mov.valorDestino || '']]);
-    escribirFechaTexto_(hoja.getRange(fila, 2), mov.fecha);
+    escribirDatosDeFila_(hoja, fila, mov);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Borra el movimiento por ID y devuelve los datos actualizados. */
 function borrarMovimiento(id) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var hoja = ss.getSheetByName('Movimientos');
     var fila = filaDeId_(hoja, id);
     if (fila < 0) throw new Error('No encontré el movimiento con ID ' + id + '.');
     hoja.deleteRow(fila);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 
@@ -178,11 +159,11 @@ function borrarMovimiento(id) {
 
 var CAT_AJUSTE = 'Ajuste';
 
-/** Crea la categoría "Ajuste" en la hoja Categorias si aún no existe. */
-function asegurarCategoriaAjuste_(ss) {
-  var existe = leerCategorias_(ss).some(function (c) { return c.categoria === CAT_AJUSTE; });
+/** Crea una categoría que la app necesita, si aún no existe. */
+function asegurarCategoria_(ss, nombre, tipoSugerido, icono) {
+  var existe = leerCategorias_(ss).some(function (c) { return c.categoria === nombre; });
   if (existe) return;
-  ss.getSheetByName('Categorias').appendRow([CAT_AJUSTE, '', '⚖️']);
+  ss.getSheetByName('Categorias').appendRow([nombre, tipoSugerido, icono]);
   SpreadsheetApp.flush();
 }
 
@@ -197,11 +178,7 @@ function asegurarCategoriaAjuste_(ss) {
  * pantalla puede estar viejo y produciría un ajuste equivocado.
  */
 function ajustarSaldo(cuenta, saldoReal) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
-
+  return conCandado_(function (ss) {
     var cuentas = leerCuentas_(ss);
     if (!cuentas.some(function (c) { return c.cuenta === cuenta; })) {
       throw new Error('La cuenta "' + cuenta + '" no existe en la hoja Cuentas.');
@@ -217,7 +194,7 @@ function ajustarSaldo(cuenta, saldoReal) {
     // Ya está cuadrada: no ensuciamos el historial con una fila de cero.
     if (Math.abs(diferencia) < 0.01) return getDatos(true);
 
-    asegurarCategoriaAjuste_(ss);
+    asegurarCategoria_(ss, CAT_AJUSTE, '', '⚖️');
     escribirMovimiento_(ss, {
       fecha: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'),
       cuenta: cuenta,
@@ -229,9 +206,7 @@ function ajustarSaldo(cuenta, saldoReal) {
     });
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /**
@@ -243,10 +218,7 @@ function ajustarSaldo(cuenta, saldoReal) {
  * después — quede cuadrado sin tocar nada más.
  */
 function ajustarInicioMes(cuenta, mes, saldoRealInicio) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     if (!/^\d{4}-\d{2}$/.test(String(mes))) throw new Error('Mes inválido: "' + mes + '".');
 
     var cuentas = leerCuentas_(ss);
@@ -272,7 +244,7 @@ function ajustarInicioMes(cuenta, mes, saldoRealInicio) {
     var diferencia = Math.round((real - inicio) * 100) / 100;
     if (Math.abs(diferencia) < 0.01) return getDatos(true); // ya cuadrado
 
-    asegurarCategoriaAjuste_(ss);
+    asegurarCategoria_(ss, CAT_AJUSTE, '', '⚖️');
     escribirMovimiento_(ss, {
       fecha: fechaAjuste,
       cuenta: cuenta,
@@ -284,9 +256,7 @@ function ajustarInicioMes(cuenta, mes, saldoRealInicio) {
     });
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 
@@ -322,6 +292,7 @@ function leerRecurrentes_(ss) {
     var f = filas[i];
     if (!f[0] && f[0] !== 0) continue;
     lista.push({
+      fila: i + 1, // dónde está en la hoja (puede haber filas vacías en medio)
       id: Number(f[0]),
       activo: String(f[1]).toLowerCase() !== 'no',
       dia: Math.min(28, Math.max(1, Number(f[2]) || 1)), // 28 = existe en todos los meses
@@ -331,7 +302,8 @@ function leerRecurrentes_(ss) {
       categoria: String(f[6] || ''),
       descripcion: String(f[7] || ''),
       valor: numero_(f[8]),
-      ultimoMes: String(f[9] || '')
+      // Sheets pudo guardar "2026-12" como fecha (pasaba antes de v13)
+      ultimoMes: fechaISO_(f[9]).substring(0, 7)
     });
   }
   return lista;
@@ -355,7 +327,7 @@ function generarRecurrentes_(ss, hoy) {
   var hoja = hojaRecurrentes_(ss);
   var creados = 0;
 
-  recurrentes.forEach(function (r, idx) {
+  recurrentes.forEach(function (r) {
     if (!r.activo || r.ultimoMes === mesHoy) return;
     if (diaHoy < r.dia) return;              // todavía no le toca este mes
     if (!(r.valor > 0) || !r.cuenta) return; // fila incompleta: se ignora
@@ -372,14 +344,14 @@ function generarRecurrentes_(ss, hoy) {
         valorDestino: ''
       });
       creados++;
-      // Marcar el mes ANTES de seguir: si algo falla luego, no se duplica
-      hoja.getRange(idx + 2, 10).setValue(mesHoy);
     } catch (e) {
       // Un recurrente mal configurado (cuenta borrada, categoría que ya no
-      // existe...) no puede tumbar la carga de la app: se salta y se marca
-      // el mes para no reintentarlo en bucle cada vez que se abre.
-      hoja.getRange(idx + 2, 10).setValue(mesHoy);
+      // existe...) no puede tumbar la carga de la app: se salta hasta el otro mes.
+      console.error('Recurrente ' + r.id + ': ' + e.message);
     }
+    // Como TEXTO: Sheets convierte "2026-12" en fecha, al leerla ya no coincidía
+    // con el mes y el movimiento se creaba otra vez en cada apertura.
+    escribirFechaTexto_(hoja.getRange(r.fila, 10), mesHoy);
   });
   if (creados) SpreadsheetApp.flush();
   return creados;
@@ -387,10 +359,7 @@ function generarRecurrentes_(ss, hoy) {
 
 /** Crea o actualiza un recurrente. `r.id` vacío = nuevo. */
 function guardarRecurrente(r) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var hoja = hojaRecurrentes_(ss);
 
     if (TIPOS_VALIDOS.indexOf(r.tipo) < 0) throw new Error('Tipo inválido: "' + r.tipo + '".');
@@ -414,7 +383,7 @@ function guardarRecurrente(r) {
     }
     var idFinal = r.id ? Number(r.id) : maxId + 1;
     // Al editar se conserva el mes ya generado (si no, se duplicaría el gasto)
-    var ultimoMes = fila > 0 ? String(filas[fila - 1][9] || '') : '';
+    var ultimoMes = fila > 0 ? fechaISO_(filas[fila - 1][9]).substring(0, 7) : '';
     if (fila < 0) fila = hoja.getLastRow() + 1;
 
     hoja.getRange(fila, 1).setValue(idFinal);
@@ -426,17 +395,12 @@ function guardarRecurrente(r) {
     escribirTextoPlano_(hoja.getRange(fila, 10), [[ultimoMes]]);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Elimina un recurrente por id (los movimientos ya creados no se tocan). */
 function eliminarRecurrente(id) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var hoja = hojaRecurrentes_(ss);
     var filas = hoja.getDataRange().getValues();
     for (var i = 1; i < filas.length; i++) {
@@ -447,8 +411,6 @@ function eliminarRecurrente(id) {
       }
     }
     throw new Error('No encontré ese movimiento recurrente.');
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 

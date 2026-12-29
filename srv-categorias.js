@@ -9,10 +9,7 @@
 
 /** Crea una categoría nueva (nombre único; icono y tipo sugerido opcionales). */
 function agregarCategoria(c) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var nombre = textoLimitado_(c && c.categoria, 60, 'El nombre de la categoría');
     if (!nombre) throw new Error('Escribe el nombre de la categoría.');
 
@@ -30,9 +27,7 @@ function agregarCategoria(c) {
     escribirTextoPlano_(hojaCat.getRange(hojaCat.getLastRow() + 1, 1, 1, 3), [[nombre, tipo, icono]]);
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /**
@@ -41,10 +36,7 @@ function agregarCategoria(c) {
  * y las gráficas siguen cuadrando porque nunca quedan referencias viejas.
  */
 function editarCategoria(nombreActual, cambios) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var hoja = ss.getSheetByName('Categorias');
     var filas = hoja.getDataRange().getValues();
     var fila = -1;
@@ -85,17 +77,12 @@ function editarCategoria(nombreActual, cambios) {
     }
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Elimina una categoría SOLO si ningún movimiento la usa. */
 function eliminarCategoria(nombre) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var enUso = leerMovimientos_(ss).some(function (m) { return m.categoria === nombre; });
     if (enUso) {
       throw new Error('"' + nombre + '" tiene movimientos en el historial; edítalos o bórralos antes de eliminarla.');
@@ -113,9 +100,7 @@ function eliminarCategoria(nombre) {
       }
     }
     throw new Error('La categoría "' + nombre + '" no existe en la hoja Categorias.');
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 
@@ -182,10 +167,7 @@ function propagarCategoria_(ss, nombreViejo, nombreNuevo) {
  * se crea sola la primera vez, así que las hojas existentes no se tocan.
  */
 function guardarPresupuesto(categoria, tope) {
-  var lock = LockService.getUserLock();
-  lock.waitLock(10000);
-  try {
-    var ss = abrirLibro_();
+  return conCandado_(function (ss) {
     var t = Number(tope);
     if (isNaN(t)) t = 0;
 
@@ -210,8 +192,6 @@ function guardarPresupuesto(categoria, tope) {
     }
     SpreadsheetApp.flush();
     return getDatos(true);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 

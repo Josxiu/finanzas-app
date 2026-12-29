@@ -156,12 +156,23 @@ function calcularHistoria_(cuentas, movimientos, hoy) {
   return { fechas: fechas, porCuenta: porCuenta };
 }
 
+// Categorías que mueven el saldo pero no dicen nada del día a día: un ajuste no es
+// plata gastada, y un ingreso extraordinario haría ver pequeño todo lo demás.
+// Van como función porque CAT_AJUSTE vive en otro archivo, y el orden en que
+// Apps Script los carga no está garantizado.
+function esAparte_(categoria) {
+  return categoria === CAT_AJUSTE || categoria === 'Extraordinario';
+}
+
 /**
  * Resumen para el dashboard:
  *  - mesActual: ingresos, gastos y neto del mes en curso.
  *  - meses: últimos 12 meses, cada uno con ingresos, gastos y el desglose
  *    gastosPorCategoria — con eso el cliente arma la dona y las barras de
  *    cualquier rango (este mes / 3M / 6M / 12M) sin volver al servidor.
+ *    `aparte` dice cuánto de ese total son ajustes de saldo o plata
+ *    extraordinaria (esAparte_): Análisis los descuenta para que no tapen el
+ *    mes a mes. `gastoPorDia` es el gasto de cada día, ya sin lo aparte.
  * Las transferencias y pagos de tarjeta NO cuentan como ingreso ni gasto.
  * `tasaPorCuenta` convierte cada valor a COP según la moneda de su cuenta:
  * el resumen (y las gráficas que lo usan) siempre es consolidado en COP.
@@ -171,18 +182,32 @@ function resumenMensual_(movimientos, tasaPorCuenta) {
   var meses = ultimosMeses_(hoy, 12);
   var porMes = {};
   meses.forEach(function (m) {
-    porMes[m] = { mes: m, ingresos: 0, gastos: 0, gastosPorCategoria: {} };
+    porMes[m] = {
+      mes: m, ingresos: 0, gastos: 0, gastosPorCategoria: {},
+      aparte: { ingresos: 0, gastos: 0 }, gastoPorDia: []
+    };
+    for (var d = 0; d < 31; d++) porMes[m].gastoPorDia.push(0);
   });
 
   movimientos.forEach(function (mv) {
     var b = porMes[mv.fecha.substring(0, 7)];
     if (!b) return;
     var tasa = (tasaPorCuenta && tasaPorCuenta[mv.cuenta] !== undefined) ? tasaPorCuenta[mv.cuenta] : 1;
-    if (mv.tipo === 'Ingreso') b.ingresos += mv.valor * tasa;
+    var valor = mv.valor * tasa;
+    var aparte = esAparte_(mv.categoria);
+    if (mv.tipo === 'Ingreso') {
+      b.ingresos += valor;
+      if (aparte) b.aparte.ingresos += valor;
+    }
     if (mv.tipo === 'Gasto') {
-      b.gastos += mv.valor * tasa;
+      b.gastos += valor;
       var cat = mv.categoria || 'Sin categoría';
-      b.gastosPorCategoria[cat] = (b.gastosPorCategoria[cat] || 0) + mv.valor * tasa;
+      b.gastosPorCategoria[cat] = (b.gastosPorCategoria[cat] || 0) + valor;
+      if (aparte) b.aparte.gastos += valor;
+      else {
+        var dia = Number(mv.fecha.substring(8, 10)) - 1;
+        if (dia >= 0 && dia < 31) b.gastoPorDia[dia] += valor;
+      }
     }
   });
 
