@@ -7,22 +7,28 @@ español, sencillo y sin jerga técnica.
 ## Arquitectura
 
 - **Servidor (Apps Script, `.js`)**: `Code.js` (doGet, `include()`, constantes como
-  `SPREADSHEET_ID` y `TZ`), `srv-*.js` (datos, saldos, movimientos, cuentas,
-  categorías, config, libro), `util-hoja.js`.
+  `SPREADSHEET_ID` y `TZ`), `srv-*.js` (datos, saldos, movimientos, cuentas, CDT,
+  categorías, config, libro), `util-hoja.js`. `srv-estructura.js` agrega a la hoja las
+  columnas que falten, sin tocar lo que ya hay, y `srv-revision.js` completa las filas
+  escritas a mano y avisa de las que no se entienden.
+- **La hoja**: columnas, reglas y cómo editarla a mano o con la API, en `docs/HOJA.md`.
+  Léelo antes de tocar una hoja.
 - **Cliente (`.html`)**: `index.html` hace `include()` de `estilos-*.html` (CSS) y
   `app-*.html` (JS). No hay bundler ni npm. Las llamadas al servidor van por
   `google.script.run`.
-  - `estilos-tokens.html`: los colores van como tokens en `:root`. El tema claro es
-    "Índigo claro" y el oscuro, "Noche", va en `html[data-tema="oscuro"]`. La
-    fuente es Manrope.
-  - `app-core.html`: helpers (formato de montos, `leerPref`/`guardarPref`, el
-    catálogo de iconos `ICONOS_CAT`, la calculadora del monto `evaluarMonto`).
-  - `app-arranque.html`: navegación (`irA`, `TITULOS`), y el modo PC con
-    "Registro rápido" lateral (`registroLateral()`, desde 1200px).
+  - `estilos-tokens.html`: el diseño se llama "Libreta": blanco, tinta y un índigo que
+    solo se usa en lo que se toca. El verde es solo para plata que entra. El oscuro va
+    en `html[data-tema="oscuro"]`. La fuente es Hanken Grotesk.
+  - `app-core.html`: helpers (`nodo`, `icono`, `pintarEn`, dinero, modales), llamadas al
+    servidor, cola sin conexión, `leerPref`/`guardarPref`, `ICONOS_CAT`, `evaluarMonto`.
+  - `app-graficas.html`: `graficaLinea` y `graficaBarras`, en SVG propio. No hay
+    librería de gráficas; todas comparten ejes, tooltip y teclado.
+  - `app-arranque.html`: navegación (`irA`, `seguirHash`: `#banco/X`, `#cuenta/X`,
+    `#registrar`, `#ajustes/grupo`) y el registro lateral en PC (desde 1200px).
   - `app-registrar.html`, `app-panel.html` (Inicio), `app-historial.html`
-    (Movimientos), `app-evolucion.html` (Análisis), `app-cuentas.html`,
-    `app-ajustes.html`. En `app-ajustes.html` están `VERSION` y `CHANGELOG`:
-    súbelos en cada cambio visible.
+    (Movimientos), `app-evolucion.html` (Análisis), `app-cuentas.html` (detalle,
+    cuadrar, CDT), `app-ajustes.html`. Ahí están `VERSION` y `NOVEDADES`: súbelos en
+    cada cambio visible.
 - **Multiusuario**: `appsscript.json` tiene `executeAs: USER_ACCESSING` y
   `access: ANYONE`. Cada persona entra con su cuenta de Google. `srv-libro.js`
   guarda el ID de su hoja en UserProperties:
@@ -36,6 +42,8 @@ español, sencillo y sin jerga técnica.
 
 ## Reglas importantes
 
+- **Antes de cambiar algo, lee `docs/LECCIONES.md`**: errores que ya pasaron y la regla para no
+  repetirlos. Si corriges uno nuevo que pueda volver, agrégalo ahí con su prueba.
 - **El repo es PÚBLICO.** Nunca subas:
   - el ID real de la hoja (en el repo `SPREADSHEET_ID` queda como `'TU_ID_DE_HOJA_AQUI'`);
   - datos personales;
@@ -52,10 +60,12 @@ español, sencillo y sin jerga técnica.
 
 ## Probar
 
-- `node preview/generar_preview.js` genera `preview/preview.html`, que no se sube
-  al repo: es la app con un `google.script.run` simulado y datos ficticios. Se
-  prueba con Playwright (`/opt/node-tools/node_modules/playwright`, Chromium en
-  `/opt/pw-browsers`) en 390px (celular), 1100px y 1300px (PC con panel lateral).
+- `node preview/test_logica.js` y `node preview/test_hoja.js`: el servidor, con una hoja
+  simulada (`preview/hoja_falsa.js`).
+- `node preview/generar_preview.js` genera `preview/preview.html`, que no se sube al
+  repo: la app con el servidor de verdad y datos ficticios (`?datos=nuevo`, `poco`,
+  `muchos` o `viejo`). `python preview/verificar_preview.py` la prueba de punta a punta
+  en Chrome (celular, 1100 y 1300 px, claro y oscuro) en medio minuto.
 - Guarda las capturas y los scripts de prueba en el scratchpad, nunca en el repo.
 
 ## Desplegar (clasp, sin el PC del usuario)
@@ -99,7 +109,16 @@ Ojo: `pkill -f "sleep 3600"` dentro del mismo comando mata al propio shell
 - v12.3: en el Inicio **no** debe haber botones rápidos (Gasto/Ingreso/Transferir/
   Pagar deuda): basta el + del centro. "Este mes" se muestra en 2x2: Empezó con
   · Ingresos / Gastos · Neto. El formato de barras "Entró/Salió" no le gustó.
-- v12.4: en el celular, cuentas y deudas se deslizan por defecto, y cada lista
-  tiene un botón "Ver todas"/"Deslizar" (se recuerda con `vista-<id lista>` en
-  localStorage). Mientras se ordena, se ven todas. En PC siempre en cuadrícula.
-- Pendiente: en las deudas, mostrar el "% pagado". El usuario dijo "luego lo miramos".
+- v13: rediseño "Libreta", elegido entre dos direcciones. Las cuentas van en filas y
+  agrupadas por banco (reemplaza las que se deslizaban de v12.4), con los CDT dentro.
+  Análisis es una sola página que sigue al mes elegido.
+  - En un banco, la tarjeta se ve al lado pero no se resta del total.
+  - "% pagado" solo en préstamos: una tarjeta se vuelve a usar.
+  - `Ajuste` y `Extraordinario` cuentan en los saldos, pero Análisis los pone aparte.
+  - Nunca una ventana encima de otra: `confirmar()` reemplaza a la que esté abierta.
+
+## Volver a una versión anterior
+
+`clasp update-deployment <id prod> --versionNumber <la anterior>`. Las hojas siguen
+sirviendo: las columnas de v13 van al final y v12.5 no las lee. Eso sí, **no reordenes
+cuentas en v12.5**: no mueve esas columnas y el banco quedaría en la cuenta equivocada.

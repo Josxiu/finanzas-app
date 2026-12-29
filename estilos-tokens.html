@@ -1,225 +1,80 @@
 <style>
   /* =====================================================================
      Finanzas App — TOKENS
-     El único sitio donde hay números y colores sueltos. Todo lo demás
-     (base, componentes, vistas) sale de aquí con var(--x).
+     El único sitio con colores y medidas que se repiten. El CSS va en cuatro
+     archivos que index.html incluye en orden (la cascada resuelve los empates):
+       estilos-tokens       variables y reset            (este archivo)
+       estilos-base         etiquetas HTML, textos y campos
+       estilos-componentes  piezas que usa más de una vista
+       estilos-vistas       lo propio de cada vista y el escritorio
 
-     El CSS está repartido en cuatro archivos que index.html incluye en este
-     orden — el orden IMPORTA, porque la cascada resuelve los empates:
-       estilos-tokens.html       variables, reset            (este archivo)
-       estilos-base.html         etiquetas HTML y la tarjeta
-       estilos-componentes.html  piezas reutilizables (chip, botón, modal…)
-       estilos-vistas.html       lo propio de cada vista + el bloque de PC
-
-     CONVENCIÓN DE NOMBRES (español, kebab-case):
-       bloque        .tarjeta-cuenta   .transfer-card   .chip-red
-       elemento      clase corta seleccionada por descendencia:
-                     .tarjeta-cuenta .saldo   .mov .monto
-       modificador   clase suelta que se COMBINA y nunca va sola:
-                     .activa  .compacto  .oculta  .peligro  .mini
-       estado        atributo, cuando el navegador ya lo da:
-                     [hidden]  [disabled]  [aria-pressed="true"]
-
-     REGLA DE TOKENS: todo espaciado, radio, sombra, color, alto de control y
-     medida de layout sale de aquí. Se quedan como literal, dentro de la regla
-     del componente al que pertenecen, las medidas INTRÍNSECAS de una pieza
-     concreta que no se reutilizan en ningún otro sitio (el 38px de un swatch,
-     el 42px del spinner, el grosor de un trazo).
+     Estilo "Libreta": papel y tinta. Las secciones se separan con aire y líneas
+     finas, no con cajas. El índigo es SOLO para lo que se puede tocar; el verde,
+     solo para plata que entró; el ámbar, solo para avisos. Un gasto va en tinta
+     con su signo menos: gastar no es un error.
      ===================================================================== */
-
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
-  /* El atributo `hidden` solo lo aplica la hoja de estilos del navegador
-     (`[hidden]{display:none}`), y CUALQUIER `display` de autor le gana: por eso
-     .mini{display:block} dejaba visible el equivalente en dólares en todas las
-     cuentas. Esta regla lo zanja de una vez para todo el documento. */
+  /* Cualquier `display` de una clase le gana al [hidden] del navegador */
   [hidden] { display: none !important; }
 
   :root {
-    /* ---------------------------------------------------------- Espaciado
-       Escala base 4/8/12/16/24/32. Los pasos intermedios que el diseño usa de
-       verdad llevan nombre propio, para que no vuelvan a aparecer como números
-       sueltos repartidos por el archivo. */
-    --e0: 2px;
-    --e1: 4px;
-    --e1b: 6px;
-    --e2: 8px;
-    --e2b: 10px;
-    --e3: 12px;
-    --e3b: 14px;
-    --e4: 16px;
-    --e4b: 20px;
-    --e5: 24px;
-    --e5b: 28px;
-    --e6: 32px;
-    --e7: 40px;
-    /* Alias con el papel que cumplen, para que se lea la intención */
-    --gap-chip: var(--e1b);     /* icono ↔ texto dentro de un mismo control */
-    --pad-fila: var(--e2b);     /* aire vertical de una fila de lista */
-    --pad-tarjeta: var(--e3b);  /* padding lateral de tarjeta */
-    --pad-modal: 18px;          /* padding lateral del modal en móvil */
+    --fondo: #fff;
+    --suave: #f5f6f7;        /* superficies: chips, bloque de CDT, iconos */
+    --tinta: #14171c;
+    --tinta-2: #5d6571;      /* texto secundario */
+    --linea: #e4e7ea;
+    --borde-campo: #8b939e;  /* borde de lo que se escribe: 3:1 con el fondo */
+    --accion: #2b4bd8;
+    --accion-suave: #edf0fd;
+    --sobre-accion: #fff;
+    --entra: #0a6b4f;
+    --error: #b3261e;
+    --error-fondo: #fdeceb;
+    --aviso: #8a4b00;
+    --aviso-fondo: #fdf1dd;
+    --velo: rgba(20, 23, 28, .45);
 
-    /* ------------------------------------------- Alturas de control (táctil)
-       Nada por debajo de --alto-toque-min: es el mínimo cómodo con el pulgar. */
-    --alto-min: 36px;       /* botón mini (acciones secundarias) */
-    --alto-chico: 40px;     /* chip de rango de gráfica */
-    --alto-toque-min: 44px;
-    --alto-toque: 48px;     /* chip, input, select, botón secundario */
-    --alto-cta: 56px;       /* botón principal */
-    --alto-nav: 60px;
-    --alto-tipo: 64px;      /* botón de tipo de movimiento */
+    /* Gráficas: entró siempre verde, salió siempre tinta. Los meses que no están
+       elegidos van en el mismo color aclarado, y sólido (con transparencia se
+       vería la cuadrícula por detrás de las barras). */
+    --g-entra: #0f9268;
+    --g-sale: var(--tinta);
+    --g-entra-2: color-mix(in srgb, var(--g-entra) 42%, var(--fondo));
+    --g-sale-2: color-mix(in srgb, var(--g-sale) 40%, var(--fondo));
+    --g-antes: #9aa2ad;
+    --g-cuadricula: #e9ecef;
 
-    /* ------------------------------------------------------------- Radios */
-    --radio: 20px;          /* tarjetas y modales */
-    --radio-chip: 12px;     /* chips, inputs, botones pequeños */
-    --radio-pildora: 999px; /* toast, FAB, badges */
-
-    /* --------------------------------------------------------- Tipografía
-       Los inputs van en --t-boton (16px) para que iOS no haga zoom al enfocar. */
-    --t-nano: 10.5px;       /* badges */
-    --t-micro: 11px;        /* rótulos de tabla, roles */
-    --t-mini: 11.5px;       /* etiquetas bajo un icono */
-    --t-seccion: 12px;      /* etiquetas de sección, MAYÚSCULAS */
-    --t-caption: 12.5px;    /* subtextos */
-    --t-nota: 13px;         /* notas y ayudas */
-    --t-dato: 13.5px;       /* dato secundario legible */
-    --t-lista: 14px;        /* filas de lista */
-    --t-enlace: 14.5px;
-    --t-cuerpo: 15px;
-    --t-cifra-chica: 15.5px;
-    --t-boton: 16px;
-    --t-cifra: 17px;        /* saldos en tarjetas */
-    --t-subtitulo: 18px;    /* h2 de modal, marca del sidebar */
-    --t-titulo: 22px;
-    --t-monto-chico: 24px;  /* campo de monto compacto (modales) */
-    --t-cifra-grande: 32px;
-    --t-monto: 34px;        /* campo de monto de Registrar */
-    /* Solo en escritorio */
-    --t-cifra-pc: 19px;
-    --t-titulo-pc: 26px;
-    --t-cifra-grande-pc: 40px;
-
-    /* ------------------------------------------------------------ Iconos */
-    --ic: 20px;
-    --ic-mini: 16px;
-    --ic-nav: 22px;
-
-    /* ------------------------------------------------------------ Layout
-       OJO: las media queries NO pueden leer variables; --bp-pc está aquí como
-       documentación del corte, pero el 900px va escrito en cada @media. */
-    --bp-pc: 900px;
-    --ancho-movil: 480px;      /* la columna de contenido en el celular */
-    --ancho-nav: 220px;        /* menú lateral en PC */
-    --ancho-contenido: 1100px; /* tope para que las tarjetas no se deformen */
-    --ancho-modal-pc: 460px;
-    --min-tarjeta: 180px;      /* ancho mínimo de una tarjeta en una grilla que fluye */
-    --min-chip: 150px;         /* chip de cuenta: lleva punto, nombre y moneda */
-    /* Ancho mínimo del chip de categoría. 158px es lo que necesita el nombre más
-       largo que se usa ("Entre cuentas", "Rendimientos") para caber ENTERO: por
-       debajo de eso la grilla mete una columna más y los nombres salen con "…",
-       que era justo lo que veníamos a arreglar. */
-    --min-chip-cat: 158px;
-    --alto-lienzo: 220px;      /* caja de una gráfica */
-    --alto-lienzo-alto: 260px;
-    --alto-lienzo-pc: 300px;
-    --alto-lienzo-alto-pc: 320px;
-
-    /* ----------------------------------------------------------- Duración */
-    --trans: .16s;
-
-    /* -------------------------------------------------- Paleta clara (v12: "Índigo claro")
-       Fondo gris frío y tarjetas blancas; un índigo de acento. Lo que entra va
-       en verde azulado y lo que sale en naranja quemado (siempre con signo, así
-       se distinguen también sin color). El patrimonio va en una tarjeta oscura
-       (--hero) para que sea lo primero que se lee. */
-    --fondo: #F2F4F7;
-    --tarjeta: #FFFFFF;
-    --suave: #EEF1F4;
-    --primario: #2B4BD8;      /* fondos de acento (botón principal, + de la barra) */
-    --acento: #2B4BD8;        /* textos de acento (enlaces, nav activa) */
-    --acento-suave: #E8ECFC;
-    --texto: #101828;
-    --texto-suave: #556070;
-    --verde: #0B6E5F;         /* entró */
-    --rojo: #B93815;          /* salió, deudas y errores */
-    --ambar: #F9AB00;         /* semáforo de presupuestos */
-    --ambar-texto: #8A3A0F;   /* texto de aviso legible sobre fondo claro */
-    --aviso-fondo: #FFF3E8;
-    --sobre-primario: #D5DCFA;/* textos/etiquetas sobre el fondo --primario */
-    --hero: #101828;          /* tarjeta del patrimonio */
-    --hero-texto: #FFFFFF;
-    --hero-suave: #B8C0CC;
-    --hero-linea: rgba(255,255,255,.12);
-    --hero-sube: #7FE0C8;
-    --barra-entra: #0F8A77;
-    --barra-sale: #E0712B;
-    /* Colores de la dona "¿En qué se fue?" (del más grande al resto) */
-    --dona-1: #2F7D4A; --dona-2: #E0712B; --dona-3: #C99A06;
-    --dona-4: #2B4BD8; --dona-5: #8A55B0; --dona-6: #98A2B3;
-    /* Tonos de los iconos de categoría (cuadrito = 15% del tono sobre la tarjeta) */
-    --tono-1: #2F7D4A; --tono-2: #C45A12; --tono-3: #9A7300; --tono-4: #2B4BD8;
-    --tono-5: #7E45A8; --tono-6: #B8325F; --tono-7: #0F7480; --tono-8: #5B6575;
-    --borde: #E4E7EC;
-    --borde-tarjeta: #EDF0F3; /* borde sutil de tarjetas (en oscuro es el separador real) */
-    --divisor: #F0F2F5;
-    --peligro-fondo: #FCEAE3;
-    --placeholder: #C6CBD3;
-    --spinner: #D5DCFA;
-    --velo: rgba(242,244,247,.7);
-    --overlay: rgba(16,24,40,.5);
-    --toast: #101828;
-    --toast-texto: #fff;
-    --sobre-color: #fff;      /* texto sobre un fondo de color pleno */
-    --sombra-1: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.05);
-    --sombra-2: 0 2px 4px rgba(16,24,40,.05), 0 6px 16px rgba(16,24,40,.10);
-    --sombra-3: 0 4px 8px rgba(16,24,40,.06), 0 14px 36px rgba(16,24,40,.18);
-    --sombra-nav: 0 -1px 6px rgba(0,0,0,.05);
-    --sombra-mas: 0 8px 20px rgba(43,75,216,.35);
+    --radio: 12px;
+    --radio-caja: 16px;
+    --margen: 20px;          /* aire a los lados en el celular */
+    --toque: 44px;           /* nada que se toque mide menos */
+    --alto-nav: 64px;
+    --ancho-nav: 208px;
+    --sombra: 0 4px 10px rgba(16, 24, 40, .06), 0 16px 40px rgba(16, 24, 40, .16);
     color-scheme: light;
   }
 
-  /* Modo oscuro: mismos roles, otra paleta. Los colores de cuenta (de la hoja)
-     no cambian. Las sombras casi desaparecen: separan los bordes. */
   html[data-tema="oscuro"] {
-    --fondo: #0B0F14;
-    --tarjeta: #151A21;
-    --suave: #1C232C;
-    --primario: #4C63D9;      /* más oscuro que el acento: lleva texto blanco encima */
-    --acento: #8EA4FF;
-    --acento-suave: #1E2742;
-    --texto: #E8EDF3;
-    --texto-suave: #9AA5B4;
-    --verde: #5ED6B6;
-    --rojo: #FF9F6B;
-    --ambar: #FDD663;
-    --ambar-texto: #FFC48A;
-    --aviso-fondo: #33230F;
-    --sobre-primario: #C9D3FF;
-    --hero: #1D2745;
-    --hero-texto: #FFFFFF;
-    --hero-suave: #B4BED0;
-    --hero-linea: rgba(255,255,255,.10);
-    --hero-sube: #5ED6B6;
-    --barra-entra: #3FBF9E;
-    --barra-sale: #F08A52;
-    --dona-1: #4CBF7A; --dona-2: #F08A52; --dona-3: #E2B93B;
-    --dona-4: #8EA4FF; --dona-5: #B98AE0; --dona-6: #5D6876;
-    --tono-1: #6FD08E; --tono-2: #F59A5B; --tono-3: #EBC24A; --tono-4: #8EA4FF;
-    --tono-5: #C49BEA; --tono-6: #FF8FB0; --tono-7: #5CC9D1; --tono-8: #A4AEBC;
-    --borde: #2C3440;
-    --borde-tarjeta: #202731;
-    --divisor: #202731;
-    --peligro-fondo: #3A2318;
-    --placeholder: #4A525C;
-    --spinner: #2E3A66;
-    --velo: rgba(11,15,20,.7);
-    --overlay: rgba(0,0,0,.6);
-    --toast: #E8EDF3;
-    --toast-texto: #0B0F14;
-    --sombra-1: 0 1px 2px rgba(0,0,0,.30);
-    --sombra-2: 0 2px 6px rgba(0,0,0,.35);
-    --sombra-3: 0 10px 30px rgba(0,0,0,.5);
-    --sombra-mas: 0 8px 20px rgba(0,0,0,.55);
+    --fondo: #101216;
+    --suave: #1a1d23;
+    --tinta: #eceef1;
+    --tinta-2: #9ba3af;
+    --linea: #2a2e36;
+    --borde-campo: #6d7581;
+    --accion: #8ea4ff;
+    --accion-suave: #1e2540;
+    --sobre-accion: #101216;
+    --entra: #62cfa4;
+    --error: #ff9c92;
+    --error-fondo: #3a1b19;
+    --aviso: #ffc57a;
+    --aviso-fondo: #33260f;
+    --velo: rgba(0, 0, 0, .6);
+    --g-entra: #3fbf90;
+    --g-antes: #6d7581;
+    --g-cuadricula: #252932;
+    --sombra: 0 16px 40px rgba(0, 0, 0, .55);
     color-scheme: dark;
   }
 </style>

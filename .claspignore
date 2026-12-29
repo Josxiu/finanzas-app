@@ -14,12 +14,16 @@
 !srv-config.js
 !srv-libro.js
 !srv-resumen.js
+!srv-cdt.js
+!srv-revision.js
+!srv-estructura.js
 !index.html
 !estilos-tokens.html
 !estilos-base.html
 !estilos-componentes.html
 !estilos-vistas.html
 !app-core.html
+!app-graficas.html
 !app-registrar.html
 !app-panel.html
 !app-historial.html

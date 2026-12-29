@@ -7,6 +7,45 @@
  * se autocrea cuando faltan. Nada de aquí sabe de saldos ni de la app.
  */
 
+// true mientras esta ejecución tiene el candado de la persona. Las escrituras
+// terminan llamando a getDatos, que también hace tareas con candado: con esto
+// sabe que ya lo tiene y no lo suelta antes de tiempo.
+var candadoTomado_ = false;
+
+/**
+ * Ejecuta `tarea(ss)` con el candado de la persona, para que dos escrituras a la
+ * vez no repitan un ID ni se pisen. Todas las funciones que escriben pasan por aquí.
+ */
+function conCandado_(tarea) {
+  var lock = LockService.getUserLock();
+  lock.waitLock(10000);
+  candadoTomado_ = true;
+  try {
+    return tarea(abrirLibro_());
+  } finally {
+    candadoTomado_ = false;
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Igual, pero si otra ejecución tiene el candado no espera ni falla: se salta la
+ * tarea. Es para el mantenimiento que se hace al abrir la app, que puede quedar
+ * para la próxima vez.
+ */
+function siHayCandado_(tarea) {
+  if (candadoTomado_) return tarea();
+  var lock = LockService.getUserLock();
+  if (!lock.tryLock(0)) return;
+  candadoTomado_ = true;
+  try {
+    return tarea();
+  } finally {
+    candadoTomado_ = false;
+    lock.releaseLock();
+  }
+}
+
 /** Convierte cualquier celda de fecha a texto 'YYYY-MM-DD' en hora de Bogotá. */
 function fechaISO_(v) {
   if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
@@ -128,31 +167,11 @@ function asegurarColumnaMoneda_(ss) {
   SpreadsheetApp.flush();
 }
 
-/**
- * Garantiza la columna I "ValorDestino" en Movimientos: solo la usan las
- * transferencias entre cuentas de monedas distintas (valor que ENTRA al
- * destino, en la moneda del destino). Vacía = mismo valor que la columna H.
- */
-function asegurarColumnaValorDestino_(ss) {
-  var hoja = ss.getSheetByName('Movimientos');
-  if (String(hoja.getRange(1, 9).getValue()) === 'ValorDestino') return;
-  hoja.getRange(1, 9).setValue('ValorDestino');
-  SpreadsheetApp.flush();
-}
-
-/**
- * Garantiza la columna J "UID" en Movimientos.
- *
- * La usa la cola de pendientes del cliente: cada registro creado sin conexión
- * lleva un identificador propio, y al reintentar el servidor puede reconocer
- * "este ya lo escribí" en vez de crear un duplicado. Las filas viejas quedan
- * con la celda vacía, que es justo lo correcto (nunca se reintentan).
- */
-function asegurarColumnaUid_(ss) {
-  var hoja = ss.getSheetByName('Movimientos');
-  if (String(hoja.getRange(1, 10).getValue()) === 'UID') return;
-  hoja.getRange(1, 10).setValue('UID');
-  SpreadsheetApp.flush();
+/** ¿Es una fecha 'yyyy-MM-dd' que existe en el calendario? ("2026-02-31" no) */
+function esFechaISO_(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) return false;
+  var d = new Date(s + 'T12:00:00Z');
+  return !isNaN(d) && d.toISOString().substring(0, 10) === s;
 }
 
 /** Fila (1-based) del movimiento con ese UID, o -1. '' nunca coincide. */

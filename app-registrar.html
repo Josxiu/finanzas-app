@@ -1,560 +1,392 @@
 <script>
 /* =====================================================================
-   Finanzas App — Vista Registrar: tipos, chips de cuenta/categoría, selector visual de
-   transferencia y guardado.
+   Finanzas App — Registrar un movimiento, y el selector de cuenta.
+   En PC ancho este mismo formulario está siempre a la vista junto al Inicio.
    ===================================================================== */
-
-// ============================================================ REGISTRAR
 var VERBO = { 'Gasto': 'gasto', 'Ingreso': 'ingreso', 'Transferencia': 'transferencia', 'Pago tarjeta': 'pago' };
+var tipoSel = 'Gasto';
+var cuentaSel = '';
+var destinoSel = '';
+var catSel = '';
+var catsAbiertas = false;  // ¿se ven todas las categorías, o solo las más usadas?
+var CATS_A_LA_VISTA = 7;   // con "Más", dos filas de cuatro
+var CATS_PARA_BUSCADOR = 12;
+var CAT_ENTRE_CUENTAS = 'Entre cuentas'; // de cuando transferir llevaba categoría; ya no se ofrece
+
+/** Los que mueven plata de una cuenta a otra: ni gastan ni entran. */
+function esDoble(tipo) { return tipo === 'Transferencia' || tipo === 'Pago tarjeta'; }
 
 function elegirTipo(tipo) {
   tipoSel = tipo;
-  document.querySelectorAll('.btn-tipo').forEach(function (b) {
-    marcarActivo(b, b.dataset.tipo === tipo);
-  });
-
-  // Soltar la categoría anterior si no encaja con el tipo nuevo: si no, un
-  // Gasto en "Comida" deja la transferencia siguiente marcada como Comida.
-  if (catSel && datos) {
-    var cat = datos.categorias.filter(function (c) { return c.categoria === catSel; })[0];
-    if (cat && cat.tipoSugerido && cat.tipoSugerido !== tipo) catSel = '';
-  }
-
-  var esDoble = (tipo === 'Transferencia' || tipo === 'Pago tarjeta');
-  // Gasto/Ingreso usan la tarjeta de una sola cuenta; transferencia/pago el
-  // selector visual Origen → Destino.
-  $('bloque-cuenta').hidden = esDoble;
-  $('bloque-transfer').hidden = !esDoble;
-  // Mover plata no es gastarla: transferencias y pagos van sin categoría
-  $('bloque-categoria').hidden = esDoble;
-  if (esDoble) transferLado = cuentaSel ? 'destino' : 'origen'; // arrancar por lo que falte
+  marcarOpcion('tipos', 'tipo', tipo);
+  // Soltar la categoría si no va con el tipo nuevo: si no, un ingreso quedaría
+  // marcado como Comida
+  var cat = datos && datos.categorias.filter(function (c) { return c.categoria === catSel; })[0];
+  if (cat && !esDelGrupo(cat, '') && cat.tipoSugerido !== tipo) catSel = '';
+  catsAbiertas = false;
   $('btn-guardar').textContent = 'Guardar ' + VERBO[tipo];
-  renderChipsRegistrar();
+  renderRegistrar();
 }
 
-/** Cuentas que aplican como origen / destino según el tipo elegido. */
-function opcionesOrigen() {
-  // Gasto/Ingreso: cualquier cuenta (gastar con la tarjeta aumenta la deuda).
-  // Transferencia y Pagar deuda salen de una cuenta normal.
-  var esDoble = (tipoSel === 'Transferencia' || tipoSel === 'Pago tarjeta');
-  return esDoble ? cuentasActivas() : datos.cuentas;
-}
-function opcionesDestino() {
-  return tipoSel === 'Pago tarjeta' ? cuentasDeuda() : cuentasActivas();
+// ------------------------------------------------ Selector de cuenta
+/** Lo que hay (o se debe) en una cuenta, en corto. */
+function saldoCorto(c) {
+  if (esDeuda(c) && c.saldo <= 0) return c.saldo > -0.005 ? 'Al día' : 'Debes ' + fmtNativo(-c.saldo, c.moneda);
+  return fmtNativo(c.saldo, c.moneda);
 }
 
 /**
- * Chip de una cuenta: punto de su color + nombre + (si no es la moneda base)
- * su código de moneda. La elegida lleva ✓ además del borde y el fondo.
+ * Botón con la cuenta elegida y su saldo, que despliega las demás. Se usa en vez
+ * de un <select> porque ver el saldo es justo lo que ayuda a elegir.
  */
-function chipCuenta(c, activa, onclick) {
-  var b = document.createElement('button');
-  b.type = 'button'; // dentro del <form>, si no sería un submit
-  b.className = 'chip';
-  b.style.setProperty('--color-cuenta', c.color);
-  b.title = c.cuenta + (c.nota ? ' — ' + c.nota : '');
+function pintarSelector(id, cuentas, elegida, idRotulo, alElegir) {
+  var cont = $(id);
+  var c = cuentaPorNombre(elegida);
+  var btn = nodo('button', 'elegir-btn', [
+    c ? inicial(c.cuenta, c.color) : null,
+    nodo('span', 'txt', c ? [nodo('b', '', c.cuenta), nodo('small', 'num', saldoCorto(c))] : [nodo('b', 'suave', 'Elige una cuenta')]),
+    icono('abajo')
+  ]);
+  btn.id = id + '-btn';
+  btn.setAttribute('aria-haspopup', 'listbox');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-labelledby', idRotulo + ' ' + btn.id);
+  var lista = nodo('div', 'elegir-lista', cuentas.map(function (x) {
+    var op = nodo('button', 'elegir-op', [inicial(x.cuenta, x.color), nodo('span', 'txt', x.cuenta), nodo('span', 'num', saldoCorto(x))]);
+    op.setAttribute('role', 'option');
+    op.setAttribute('aria-selected', x.cuenta === elegida ? 'true' : 'false');
+    op.onclick = function () { abrir(false); alElegir(x.cuenta); $(btn.id).focus(); };
+    return op;
+  }));
+  lista.setAttribute('role', 'listbox');
+  lista.hidden = true;
 
-  var punto = document.createElement('span');
-  punto.className = 'punto';
-  b.appendChild(punto);
-  // textContent: el nombre de la cuenta viene de la hoja (editable a mano);
-  // nunca se concatena como HTML para evitar XSS almacenado.
-  var txt = document.createElement('span');
-  txt.className = 'txt';
-  txt.textContent = c.cuenta;
-  b.appendChild(txt);
-
-  // El código solo cuando aporta: si la cuenta está en la moneda base, sobra.
-  if (c.moneda && c.moneda !== monedaBase) {
-    var cod = document.createElement('span');
-    cod.className = 'cod';
-    cod.textContent = c.moneda;
-    b.appendChild(cod);
+  function abrir(si) {
+    lista.hidden = !si;
+    btn.setAttribute('aria-expanded', si ? 'true' : 'false');
+    if (si) (lista.querySelector('[aria-selected="true"]') || lista.firstElementChild).focus();
   }
-  if (activa) {
-    var ok = document.createElement('span');
-    ok.className = 'ic-check';
-    ok.innerHTML = icono('check', true);
-    b.appendChild(ok);
-  }
-  marcarActivo(b, activa);
-  b.onclick = onclick;
-  return b;
+  btn.onclick = function () { abrir(lista.hidden); };
+  cont.onkeydown = function (e) {
+    var ops = [].slice.call(lista.children), i = ops.indexOf(document.activeElement);
+    if (e.key === 'Escape' && !lista.hidden) { e.stopPropagation(); abrir(false); btn.focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (lista.hidden) return abrir(true);
+      ops[(i + (e.key === 'ArrowDown' ? 1 : -1) + ops.length) % ops.length].focus();
+    }
+    if (e.key === 'Tab') abrir(false);
+  };
+  cont.cerrar = function () { abrir(false); };
+  pintarEn(cont, [btn, lista]);
 }
 
-/** Chip de una categoría: emoji + nombre, con ✓ si es la elegida. */
-function chipCategoria(c, activa, onclick) {
-  var b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'chip chip-cat';  // cuadrito: emoji arriba, nombre abajo
-  b.title = c.categoria;
-
-  var em = document.createElement('span');
-  em.className = 'cat-ico';
-  pintarIconoCat(em, c);
-  var txt = document.createElement('span');
-  txt.className = claseNombreCat(c.categoria);
-  txt.textContent = c.categoria;
-  b.appendChild(em);
-  b.appendChild(txt);
-
-  if (activa) {
-    var ok = document.createElement('span');
-    ok.className = 'ic-check';
-    ok.innerHTML = icono('check', true);
-    b.appendChild(ok);
-  }
-  marcarActivo(b, activa);
-  b.onclick = onclick;
-  return b;
+/** Botón para cuando no hay ninguna cuenta que elegir. */
+function pintarSinCuentas(id, texto, tipo) {
+  var b = nodo('button', 'btn sec', tipo === 'Deuda' ? 'Agregar una deuda' : 'Crear una cuenta');
+  b.onclick = function () { abrirCuentaNueva(tipo); };
+  pintarEn($(id), [nodo('p', 'ayuda', texto), b]);
 }
 
-function renderChipsRegistrar() {
+// ------------------------------------------------ Pintar el formulario
+function renderRegistrar() {
   if (!datos) return;
-  var esDoble = (tipoSel === 'Transferencia' || tipoSel === 'Pago tarjeta');
+  var doble = esDoble(tipoSel), esPago = tipoSel === 'Pago tarjeta';
+  // Gastar con la tarjeta aumenta la deuda, así que un gasto puede salir de ahí
+  var origenes = doble ? cuentasActivas() : cuentasActivas().concat(cuentasDeuda());
+  // De un CDT no se paga nada: esa plata está quieta hasta que se cierra
+  if (tipoSel === 'Gasto') origenes = origenes.filter(function (c) { return c.producto !== 'CDT'; });
+  var hay = function (lista, n) { return lista.some(function (c) { return c.cuenta === n; }); };
 
-  // Si la selección previa ya no aplica al tipo elegido, soltarla
-  var origenes = opcionesOrigen();
-  var destinos = opcionesDestino().filter(function (c) { return c.cuenta !== cuentaSel; });
-  if (cuentaSel && !origenes.some(function (c) { return c.cuenta === cuentaSel; })) cuentaSel = '';
-  if (destinoSel && !destinos.some(function (c) { return c.cuenta === destinoSel; })) destinoSel = '';
-
-  // Sin selección, arrancar con la última cuenta usada: un toque menos al día
+  if (!hay(origenes, cuentaSel)) cuentaSel = '';
   if (!cuentaSel) {
-    var ultima = leerPref('ultimaCuenta');
-    if (ultima && origenes.some(function (c) { return c.cuenta === ultima; })) cuentaSel = ultima;
+    var ultima = leerPref('ultimaCuenta'); // la de la última vez: un toque menos
+    cuentaSel = hay(origenes, ultima) ? ultima : origenes.length === 1 ? origenes[0].cuenta : '';
   }
+  var destinos = (esPago ? cuentasDeuda() : cuentasActivas()).filter(function (c) { return c.cuenta !== cuentaSel; });
+  if (!hay(destinos, destinoSel)) destinoSel = destinos.length === 1 ? destinos[0].cuenta : '';
 
-  if (esDoble) {
-    renderTransfer(origenes, destinos);
-  } else {
-    // Gasto/Ingreso: una sola cuenta
-    var cont = $('chips-cuenta');
-    cont.innerHTML = '';
-    origenes.forEach(function (c) {
-      cont.appendChild(chipCuenta(c, c.cuenta === cuentaSel, function () {
-        cuentaSel = c.cuenta;
-        limpiarError('bloque-cuenta');
-        renderChipsRegistrar();
-      }));
+  $('lbl-cuenta').textContent = doble ? 'Desde' : 'Cuenta';
+  $('monto-simbolo').textContent = simboloDe(monedaDe(cuentaSel));
+  if (origenes.length) {
+    pintarSelector('elegir-cuenta', origenes, cuentaSel, 'lbl-cuenta', function (n) {
+      cuentaSel = n;
+      quitarFalta('bloque-cuenta');
+      renderRegistrar();
     });
-    // Hoja nueva (otro usuario el primer día): sin cuentas no hay dónde
-    // registrar, así que se ofrece crear la primera aquí mismo.
-    if (!origenes.length) {
-      var aviso = document.createElement('p');
-      aviso.className = 'ayuda';
-      aviso.textContent = 'Aún no tienes cuentas. Crea la primera (por ejemplo, tu banco o el efectivo).';
-      var crear = document.createElement('button');
-      crear.type = 'button'; // dentro del <form>: sin esto guardaría
-      crear.className = 'btn-mini';
-      crear.innerHTML = icono('mas', true) + 'Crear cuenta';
-      crear.onclick = function () { abrirModalCuenta('Activo'); };
-      cont.appendChild(aviso);
-      cont.appendChild(crear);
+  } else pintarSinCuentas('elegir-cuenta', 'Crea la primera: tu banco, el efectivo…', 'Activo');
+
+  $('bloque-destino').hidden = !doble;
+  if (doble) {
+    $('lbl-destino').textContent = esPago ? 'Deuda que pagas' : 'Hacia';
+    // En un pago no hay nada que invertir: queda solo el espacio
+    $('btn-invertir').disabled = esPago;
+    $('btn-invertir').style.visibility = esPago ? 'hidden' : '';
+    if (destinos.length) {
+      pintarSelector('elegir-destino', destinos, destinoSel, 'lbl-destino', function (n) {
+        destinoSel = n;
+        quitarFalta('bloque-destino');
+        renderRegistrar();
+      });
+    } else {
+      pintarSinCuentas('elegir-destino', esPago ? 'No tienes deudas registradas.' : 'Necesitas otra cuenta para transferir.', esPago ? 'Deuda' : 'Activo');
     }
   }
-
+  var otraMoneda = doble && cuentaSel && destinoSel && monedaDe(cuentaSel) !== monedaDe(destinoSel);
+  $('bloque-valor-destino').hidden = !otraMoneda;
+  if (otraMoneda) {
+    $('lbl-valor-destino').textContent = 'Cuánto llega a ' + destinoSel;
+    $('vd-simbolo').textContent = simboloDe(monedaDe(destinoSel));
+  }
+  $('bloque-categoria').hidden = doble;
   renderCategorias();
-  actualizarBloqueValorDestino();
+  pintarResultadoMonto();
 }
 
-/* ------------------------------------------------------------- Categorías
-   Agrupadas por el tipo en el que se sugieren (Gastos / Ingresos / Otras), con
-   el grupo del tipo elegido primero. Antes iban en una sola tira ordenada por
-   ese criterio: se conserva la prioridad, pero ahora además se lee de un
-   vistazo a cuál pertenece cada una. */
+// ------------------------------------------------ Categorías
+var GRUPOS_CAT = [{ tipo: 'Gasto', titulo: 'Gastos' }, { tipo: 'Ingreso', titulo: 'Ingresos' }, { tipo: '', titulo: 'Otras' }];
 
-var GRUPOS_CAT = [
-  { tipo: 'Gasto', titulo: 'Gastos' },
-  { tipo: 'Ingreso', titulo: 'Ingresos' },
-  { tipo: '', titulo: 'Otras' }
-];
-/** A partir de cuántas categorías aparece el buscador (antes solo estorbaría). */
-var CATS_PARA_BUSCADOR = 12;
-
-/** Categorías ofrecibles: las no ocultas, más la elegida aunque esté oculta. */
-function categoriasOfrecidas() {
-  var ocultas = datos.catsOcultas || [];
-  return datos.categorias.filter(function (c) {
-    return ocultas.indexOf(c.categoria) < 0 || c.categoria === catSel;
-  });
-}
-
-function renderCategorias() {
-  var cc = $('chips-categoria');
-  cc.innerHTML = '';
-
-  var todas = categoriasOfrecidas();
-  // El buscador solo aparece cuando la lista es larga de verdad
-  var conBuscador = todas.length > CATS_PARA_BUSCADOR;
-  $('cat-buscar-wrap').hidden = !conBuscador;
-  if (!conBuscador) $('cat-buscar').value = '';
-
-  var filtro = normalizarTexto($('cat-buscar').value.trim());
-  var visibles = filtro
-    ? todas.filter(function (c) { return normalizarTexto(c.categoria).indexOf(filtro) >= 0; })
-    : todas;
-
-  // Dentro de cada grupo, las que más usas primero (en los movimientos
-  // cargados): la que buscas casi siempre queda en la primera fila.
-  var usos = {};
-  (datos.movimientos || []).forEach(function (m) {
-    if (m.categoria) usos[m.categoria] = (usos[m.categoria] || 0) + 1;
-  });
-  var porUso = function (a, b) { return (usos[b.categoria] || 0) - (usos[a.categoria] || 0); };
-
-  // El grupo del tipo que se está registrando va primero
-  var grupos = GRUPOS_CAT.slice().sort(function (a, b) {
-    return (a.tipo === tipoSel ? 0 : 1) - (b.tipo === tipoSel ? 0 : 1);
-  });
-
-  var pintadas = 0;
-  var ultimaRejilla = null;
-  grupos.forEach(function (g) {
-    var delGrupo = visibles.filter(function (c) { return esDelGrupo(c, g.tipo); }).sort(porUso);
-    if (!delGrupo.length) return;
-    pintadas += delGrupo.length;
-
-    var caja = document.createElement('div');
-    caja.className = 'chips-grupo';
-    var tit = document.createElement('span');
-    tit.className = 'chips-grupo-tit';
-    tit.textContent = g.titulo;
-    var rejilla = document.createElement('div');
-    rejilla.className = 'chips rejilla-cats';
-    delGrupo.forEach(function (c) {
-      rejilla.appendChild(chipCategoria(c, c.categoria === catSel, function () {
-        catSel = c.categoria;
-        limpiarError('bloque-categoria');
-        renderCategorias();
-      }));
-    });
-    caja.appendChild(tit);
-    caja.appendChild(rejilla);
-    cc.appendChild(caja);
-    ultimaRejilla = rejilla;
-  });
-
-  if (!pintadas) {
-    var vacio = document.createElement('div');
-    vacio.className = 'mensaje-vacio';
-    vacio.id = 'cat-vacio';
-    vacio.textContent = 'Ninguna categoría coincide con "' + $('cat-buscar').value.trim() + '"';
-    cc.appendChild(vacio);
-  }
-
-  // Chip final para gestionar categorías (lleva a Ajustes). Se cuela en la
-  // última rejilla en vez de estrenar fila propia: una fila entera para un solo
-  // chip costaba 60px de alto en una pantalla que ya iba justa.
-  var mas = document.createElement('button');
-  mas.type = 'button';
-  mas.className = 'chip chip-cat chip-gestionar';
-  mas.title = 'Crear, editar u ocultar categorías';
-  mas.innerHTML = '<span class="cat-ico">' + icono('ajustes') + '</span><span class="txt">Gestionar</span>';
-  mas.onclick = function () { irA('ajustes'); };
-  if (ultimaRejilla) {
-    ultimaRejilla.appendChild(mas);
-  } else {
-    var sola = document.createElement('div');
-    sola.className = 'chips rejilla-cats';
-    sola.appendChild(mas);
-    cc.appendChild(sola);
-  }
-}
-
-/** ¿La categoría cae en este grupo? '' = el cajón de las que no sugieren tipo. */
+/** ¿Cae en este grupo? '' es el cajón de las que no sugieren gasto ni ingreso. */
 function esDelGrupo(c, tipo) {
-  if (tipo) return c.tipoSugerido === tipo;
-  return c.tipoSugerido !== 'Gasto' && c.tipoSugerido !== 'Ingreso';
+  return tipo ? c.tipoSugerido === tipo : c.tipoSugerido !== 'Gasto' && c.tipoSugerido !== 'Ingreso';
+}
+function botonCategoria(c, alTocar) {
+  var b = nodo('button', 'cat', [redondelCat(c.categoria), nodo('span', 'txt', c.categoria)]);
+  b.onclick = alTocar;
+  return b;
 }
 
 /**
- * Conecta los controles de Registrar. Cada módulo tiene su `conectarX()` y
- * app-arranque solo los llama en orden: antes todo esto vivía en un
- * DOMContentLoaded de 357 líneas que crecía con cada vista nueva.
+ * Las más usadas del tipo que se registra, en dos filas; "Más" abre todas,
+ * agrupadas y con buscador si son muchas.
  */
-function conectarRegistrar() {
-  // Fecha de hoy por defecto (zona local del teléfono)
-  $('inp-fecha').value = Utilities_fmt(new Date());
-
-  document.querySelectorAll('.btn-tipo').forEach(function (b) {
-    b.onclick = function () { elegirTipo(b.dataset.tipo); };
+function renderCategorias() {
+  var ocultas = datos.catsOcultas || [];
+  var todas = datos.categorias.filter(function (c) {
+    return c.categoria === catSel || (ocultas.indexOf(c.categoria) < 0 && c.categoria !== CAT_ENTRE_CUENTAS);
   });
-  elegirTipo('Gasto');
-
-  // El botón es type=submit dentro del <form>: así Enter en cualquier campo
-  // guarda, y el teclado del celular ofrece la tecla de acción. Un onclick
-  // suelto no daría ninguna de las dos cosas.
-  $('form-registrar').addEventListener('submit', function (e) {
-    e.preventDefault();
-    guardar();
-  });
-
-  // Buscador de categorías (solo visible cuando hay muchas). Enter elige la
-  // primera que coincide en vez de guardar el movimiento a medio llenar.
-  $('cat-buscar').addEventListener('input', renderCategorias);
-  $('cat-buscar').addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    elegirPrimeraCategoria();
-  });
-
-  // Separadores de miles mientras se escribe, y limpiar el aviso de "falta esto"
-  $('inp-monto').addEventListener('input', function () {
-    formatearExpresionEnVivo(this); // 12000+8500 -> 12.000 + 8.500
-    limpiarError('bloque-monto');
-    actualizarResultadoMonto();
-  });
-  $('inp-valor-destino').addEventListener('input', function () {
-    formatearMontoEnVivo(this, false);
-    limpiarError('bloque-valor-destino');
-  });
-  $('inp-fecha').addEventListener('input', function () { limpiarError('bloque-fecha'); marcarFechaRapida(); });
-
-  // Hoy / Ayer: lo más común en un toque, sin abrir el calendario
-  document.querySelectorAll('.chip-fecha').forEach(function (b) {
-    b.onclick = function () {
-      var d = new Date();
-      d.setDate(d.getDate() - Number(b.dataset.dias));
-      $('inp-fecha').value = Utilities_fmt(d);
-      limpiarError('bloque-fecha');
-      marcarFechaRapida();
-    };
-  });
-  marcarFechaRapida();
-
-  // Selector visual de transferencia (Origen → Destino con ⇄)
-  $('tr-origen').onclick = function () { transferLado = 'origen'; renderChipsRegistrar(); };
-  $('tr-destino').onclick = function () { transferLado = 'destino'; renderChipsRegistrar(); };
-  $('tr-swap').onclick = function () {
-    var t = cuentaSel; cuentaSel = destinoSel; destinoSel = t;
-    renderChipsRegistrar();
+  var usos = {};
+  datos.movimientos.forEach(function (m) { if (m.tipo === tipoSel) usos[m.categoria] = (usos[m.categoria] || 0) + 1; });
+  var porUso = function (a, b) { return (usos[b.categoria] || 0) - (usos[a.categoria] || 0); };
+  var boton = function (c) {
+    var b = botonCategoria(c, function () {
+      catSel = c.categoria;
+      catsAbiertas = false;
+      $('cat-buscar').value = '';
+      quitarFalta('bloque-categoria');
+      renderCategorias();
+    });
+    marcarActivo(b, c.categoria === catSel);
+    return b;
   };
-}
-
-/** Enter en el buscador: elige la primera categoría que se ve y suelta el filtro. */
-function elegirPrimeraCategoria() {
-  // :not(.chip-gestionar) — si el filtro no encuentra nada, el único chip que
-  // queda es el de gestionar, y Enter no debe sacarte a Ajustes.
-  var primera = document.querySelector('#chips-categoria .chip:not(.chip-gestionar)');
-  if (!primera) return;
-  primera.click();
-  $('cat-buscar').value = '';
-  renderCategorias();
-}
-
-/**
- * Selector visual de transferencia: dos tarjetas (Origen → Destino) con la
- * cuenta elegida, y debajo los chips del lado que se está editando. El botón ⇄
- * invierte (solo en transferencias entre cuentas; en Pagar deuda no aplica).
- */
-function renderTransfer(origenes, destinos) {
-  var esPago = tipoSel === 'Pago tarjeta';
-  $('tr-origen-rol').textContent = 'Desde';
-  $('tr-destino-rol').textContent = esPago ? 'Deuda a pagar' : 'Hacia';
-
-  var co = cuentaPorNombre(cuentaSel);
-  $('tr-origen-punto').style.background = co ? co.color : 'transparent';
-  $('tr-origen-nombre').textContent = co ? co.cuenta : 'Elige';
-  var cdn = cuentaPorNombre(destinoSel);
-  $('tr-destino-punto').style.background = cdn ? cdn.color : 'transparent';
-  $('tr-destino-nombre').textContent = cdn ? cdn.cuenta : 'Elige';
-  $('tr-origen').classList.toggle('activa', transferLado === 'origen');
-  $('tr-destino').classList.toggle('activa', transferLado === 'destino');
-  $('tr-swap').style.visibility = esPago ? 'hidden' : 'visible';
-
-  // Chips del lado activo
-  var opciones = transferLado === 'destino' ? destinos : origenes;
-  var sel = transferLado === 'destino' ? destinoSel : cuentaSel;
-  $('tr-chips-lbl').textContent = transferLado === 'destino'
-    ? (esPago ? 'Elige la deuda a pagar' : 'Elige la cuenta que recibe')
-    : 'Elige la cuenta de origen';
-  var cont = $('chips-transfer');
-  cont.innerHTML = '';
-  opciones.forEach(function (c) {
-    cont.appendChild(chipCuenta(c, c.cuenta === sel, function () {
-      if (transferLado === 'destino') destinoSel = c.cuenta;
-      else { cuentaSel = c.cuenta; if (destinoSel === cuentaSel) destinoSel = ''; }
-      // Auto-avanzar al destino apenas se elige el origen (si falta)
-      if (transferLado === 'origen' && !destinoSel) transferLado = 'destino';
-      renderChipsRegistrar();
-    }));
-  });
-  $('destino-vacio').hidden = !(esPago && destinos.length === 0);
-
-  // Aviso de monedas distintas (el campo "llega al destino" lo pone actualizarBloqueValorDestino)
-  var tasaEl = $('tr-tasa');
-  if (cuentaSel && destinoSel && monedaDe(cuentaSel) !== monedaDe(destinoSel)) {
-    tasaEl.hidden = false;
-    tasaEl.textContent = 'Monedas distintas (' + monedaDe(cuentaSel) + ' → ' +
-      monedaDe(destinoSel) + '): abajo indica cuánto llega al destino.';
-  } else { tasaEl.hidden = true; tasaEl.textContent = ''; }
-}
-
-/** El campo "llega al destino" solo aparece entre cuentas de monedas distintas. */
-function actualizarBloqueValorDestino() {
-  var esDoble = (tipoSel === 'Transferencia' || tipoSel === 'Pago tarjeta');
-  var distintas = esDoble && cuentaSel && destinoSel && monedaDe(cuentaSel) !== monedaDe(destinoSel);
-  $('bloque-valor-destino').hidden = !distintas;
-  if (distintas) {
-    var mDest = monedaDe(destinoSel);
-    $('lbl-valor-destino').textContent = 'Llega a ' + destinoSel + ' (' + mDest + ')';
-    $('vd-simbolo').textContent = mDest === 'USD' ? 'US$' : (mDest === 'EUR' ? '€' : '$');
-  }
-}
-
-function habilitarGuardar(v) { $('btn-guardar').disabled = !v; }
-
-/* ---------------------------------------------------- Monto como calculadora */
-
-/** Muestra el total en vivo debajo del monto cuando hay una operación. */
-function actualizarResultadoMonto() {
-  var txt = $('inp-monto').value;
-  var el = $('monto-resultado');
-  // Con operaciones la cifra va más pequeña: así cabe la cuenta entera
-  $('inp-monto').classList.toggle('es-expresion', esExpresion(txt) || /[+−×÷]\s*$/.test(txt));
-  if (!esExpresion(txt)) { el.hidden = true; el.textContent = ''; return; }
-  var v = evaluarMonto(txt);
-  el.hidden = false;
-  el.classList.toggle('invalido', !(v > 0));
-  el.textContent = (v > 0) ? '= ' + fmtNativo(v, monedaDe(cuentaSel) || monedaBase)
-    : (isNaN(v) ? 'Revisa la operación' : 'El total debe ser mayor que cero');
-}
-
-/* ------------------------------------------------------------- Validación
-   El toast dice QUÉ falta; la clase .campo-error dice DÓNDE. Sin lo segundo,
-   en una pantalla larga hay que buscar el hueco a ojo. */
-
-/** Marca el bloque que falta, lo trae a la vista y avisa con el toast. */
-function faltaCampo(idBloque, mensaje, idFoco) {
-  limpiarErrores();
-  var el = $(idBloque);
-  if (el) {
-    el.classList.add('campo-error');
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
-  if (idFoco && $(idFoco)) $(idFoco).setAttribute('aria-invalid', 'true');
-  toast(mensaje, 'error');
-  return false;
-}
-function limpiarError(idBloque) {
-  var el = $(idBloque);
-  if (el) el.classList.remove('campo-error');
-}
-function limpiarErrores() {
-  document.querySelectorAll('#vista-registrar .campo-error').forEach(function (e) {
-    e.classList.remove('campo-error');
-  });
-  document.querySelectorAll('#vista-registrar [aria-invalid]').forEach(function (e) {
-    e.removeAttribute('aria-invalid');
-  });
-}
-
-function guardar() {
-  if ($('btn-guardar').disabled) return; // ya hay un guardado en curso
-  // El monto puede ser una operación (12.000 + 8.500): se guarda el total
-  var valor = evaluarMonto($('inp-monto').value);
-  var esDoble = (tipoSel === 'Transferencia' || tipoSel === 'Pago tarjeta');
-
-  // Validación amable antes de ir al servidor
-  if (!(valor > 0)) {
-    return faltaCampo('bloque-monto', esExpresion($('inp-monto').value)
-      ? 'Revisa la operación del monto: el total debe ser mayor que cero'
-      : 'Escribe un monto mayor que cero', 'inp-monto');
-  }
-  if (!cuentaSel) return faltaCampo(esDoble ? 'bloque-transfer' : 'bloque-cuenta', 'Elige la cuenta');
-  if (esDoble && !destinoSel) return faltaCampo('bloque-transfer', 'Elige la cuenta destino');
-  if (!esDoble && !catSel) return faltaCampo('bloque-categoria', 'Elige una categoría');
-  if (!$('inp-fecha').value) return faltaCampo('bloque-fecha', 'Elige la fecha', 'inp-fecha');
-
-  // Entre monedas distintas también se necesita cuánto llega al destino
-  var conValorDestino = !$('bloque-valor-destino').hidden;
-  var valorDestino = conValorDestino ? parsearMonto($('inp-valor-destino').value) : '';
-  if (conValorDestino && !(valorDestino > 0)) {
-    return faltaCampo('bloque-valor-destino',
-      'Escribe cuánto llega a ' + destinoSel + ' (' + monedaDe(destinoSel) + ')', 'inp-valor-destino');
-  }
-  limpiarErrores();
-
-  var mov = {
-    fecha: $('inp-fecha').value,
-    cuenta: cuentaSel,
-    tipo: tipoSel,
-    cuentaDestino: esDoble ? destinoSel : '',
-    categoria: esDoble ? '' : catSel, // mover plata no lleva categoría
-    descripcion: $('inp-desc').value.trim(),
-    valor: valor,
-    valorDestino: valorDestino,
-    // Identificador propio: si toca reintentar (señal mala), el servidor
-    // reconoce el que ya escribió y no duplica el movimiento.
-    uid: nuevoUid()
+  var extra = function (nombre, icon, alTocar) {
+    var b = nodo('button', 'cat', [nodo('span', 'icono', [icono(icon)]), nodo('span', 'txt', nombre)]);
+    b.onclick = alTocar;
+    return b;
   };
 
-  // Limpia el formulario y sale de Registrar: se usa igual si se guardó en el
-  // servidor o si quedó en la cola del teléfono.
-  var terminar = function () {
-    $('inp-monto').value = '';
-    $('inp-desc').value = '';
-    $('inp-valor-destino').value = '';
-    actualizarResultadoMonto();
-    limpiarErrores();
-    guardarPref('ultimaCuenta', cuentaSel); // para preseleccionarla mañana
-    // En el Registro rápido lateral (PC ancho) no hay a dónde volver: se queda
-    if (registroLateral()) {
-      $('inp-monto').focus();
-      return;
+  $('cat-buscar-wrap').hidden = !catsAbiertas || todas.length <= CATS_PARA_BUSCADOR;
+  if (!catsAbiertas) {
+    // Las de este tipo, y también las que se usan así aunque la hoja sugiera otra cosa
+    var propias = todas.filter(function (c) {
+      return c.tipoSugerido === tipoSel || (usos[c.categoria] && c.categoria !== 'Ajuste');
+    }).sort(porUso);
+    var visibles = propias.slice(0, CATS_A_LA_VISTA);
+    // La elegida se ve siempre, aunque no esté entre las primeras
+    if (catSel && !visibles.some(function (c) { return c.categoria === catSel; })) {
+      visibles = visibles.slice(0, CATS_A_LA_VISTA - 1).concat(todas.filter(function (c) { return c.categoria === catSel; }));
     }
-    $('cat-buscar').value = '';   // el filtro no debe sobrevivir al guardado
-    cerrarRegistrar(); // Registrar es una subvista: volver a donde estabas
-  };
-
-  // Sin conexión ni se intenta: derecho a la cola, para no hacer esperar.
-  if (!hayRed()) {
-    encolarMovimiento(mov);
-    habilitarGuardar(true);
-    terminar();
-    toast('Sin conexión: guardado en el teléfono, se subirá solo', 'exito');
+    pintarEn($('lista-categorias'), [nodo('div', 'cats', visibles.map(boton).concat(
+      extra('Más', 'puntos', function () { catsAbiertas = true; renderCategorias(); })))]);
     return;
   }
 
-  // El botón queda bloqueado hasta que el servidor responda: Apps Script tarda
-  // 1-2 s y un segundo toque crearía una fila duplicada.
-  habilitarGuardar(false);
+  var filtro = normalizarTexto($('cat-buscar').value.trim());
+  var grupos = GRUPOS_CAT.slice().sort(function (a, b) { return (b.tipo === tipoSel) - (a.tipo === tipoSel); });
+  var partes = [];
+  grupos.forEach(function (g) {
+    var del = todas.filter(function (c) {
+      return esDelGrupo(c, g.tipo) && normalizarTexto(c.categoria).indexOf(filtro) >= 0;
+    }).sort(porUso);
+    if (!del.length) return;
+    partes.push(nodo('div', 'cats-titulo', g.titulo));
+    partes.push(nodo('div', 'cats', del.map(boton)));
+  });
+  if (!partes.length) partes.push(nodo('p', 'ayuda', 'Ninguna se llama así.'));
+  partes.push(nodo('div', 'cats', [
+    extra('Menos', 'arriba', function () { catsAbiertas = false; $('cat-buscar').value = ''; renderCategorias(); }),
+    extra('Editar', 'ajustes', function () { location.hash = '#ajustes/categorias'; })
+  ]));
+  partes[partes.length - 1].style.marginTop = '14px';
+  pintarEn($('lista-categorias'), partes);
+}
+
+// ------------------------------------------------ Monto y fecha
+/** El total, debajo del monto, cuando se escribió una operación. */
+function pintarResultadoMonto() {
+  var txt = $('inp-monto').value, el = $('monto-resultado');
+  $('inp-monto').classList.toggle('es-expresion', esExpresion(txt) || /[+−×÷]\s*$/.test(txt));
+  el.hidden = !esExpresion(txt);
+  if (el.hidden) return;
+  var v = evaluarMonto(txt);
+  el.classList.toggle('mal', !(v > 0));
+  el.textContent = v > 0 ? '= ' + fmtNativo(v, monedaDe(cuentaSel))
+    : isNaN(v) ? 'Revisa la operación' : 'El total debe ser mayor que cero';
+}
+
+function hace(dias) {
+  var d = new Date();
+  d.setDate(d.getDate() - dias);
+  return isoDe(d);
+}
+function marcarFecha() {
+  var v = $('inp-fecha').value, rapida = false;
+  document.querySelectorAll('[data-dias]').forEach(function (b) {
+    var si = v === hace(Number(b.dataset.dias));
+    rapida = rapida || si;
+    marcarActivo(b, si);
+  });
+  $('otra-fecha').classList.toggle('activa', !!v && !rapida);
+  $('otra-fecha-txt').textContent = v && !rapida ? diaMes(v) : 'Otra';
+}
+
+// ------------------------------------------------ Guardar
+/** Marca lo que falta, lo trae a la vista y lo dice. */
+function falta(idBloque, mensaje, idFoco) {
+  document.querySelectorAll('.falta').forEach(function (e) { e.classList.remove('falta'); });
+  $(idBloque).classList.add('falta');
+  $(idBloque).scrollIntoView({ block: 'center' });
+  if (idFoco) $(idFoco).focus();
+  toast(mensaje, 'error');
+}
+function quitarFalta(idBloque) { $(idBloque).classList.remove('falta'); }
+
+/* Un guardado que falló sin respuesta pudo haber quedado escrito. Si se repite
+   tal cual, va con el MISMO uid para que el servidor lo reconozca. */
+var intentoAnterior = { firma: '', uid: '' };
+
+function guardar() {
+  if (!datos || $('btn-guardar').disabled) return;
+  var valor = evaluarMonto($('inp-monto').value);
+  var doble = esDoble(tipoSel);
+  if (!(valor > 0)) return falta('bloque-monto', 'Escribe un monto mayor que cero', 'inp-monto');
+  if (!cuentaSel) return falta('bloque-cuenta', 'Elige la cuenta');
+  if (doble && !destinoSel) return falta('bloque-destino', tipoSel === 'Pago tarjeta' ? 'Elige qué deuda pagas' : 'Elige a qué cuenta va');
+  var valorDestino = '';
+  if (!$('bloque-valor-destino').hidden) {
+    valorDestino = parsearMonto($('inp-valor-destino').value);
+    if (!(valorDestino > 0)) return falta('bloque-valor-destino', 'Escribe cuánto llega a ' + destinoSel, 'inp-valor-destino');
+  }
+  if (!doble && !catSel) return falta('bloque-categoria', 'Elige una categoría');
+  if (!$('inp-fecha').value) return falta('bloque-fecha', 'Elige la fecha');
+
+  var mov = {
+    fecha: $('inp-fecha').value, cuenta: cuentaSel, tipo: tipoSel, cuentaDestino: doble ? destinoSel : '',
+    categoria: doble ? '' : catSel, descripcion: $('inp-desc').value.trim(), valor: valor, valorDestino: valorDestino
+  };
+  var firma = JSON.stringify(mov);
+  if (firma !== intentoAnterior.firma) intentoAnterior = { firma: firma, uid: nuevoUid() };
+  mov.uid = intentoAnterior.uid;
+
+  var terminar = function () {
+    intentoAnterior = { firma: '', uid: '' };
+    ['inp-monto', 'inp-desc', 'inp-valor-destino'].forEach(function (id) { $(id).value = ''; });
+    $('inp-fecha').value = hace(0); // que el siguiente no herede una fecha vieja
+    catSel = '';
+    guardarPref('ultimaCuenta', cuentaSel);
+    marcarFecha();
+    renderRegistrar();
+    // Mientras guardaba pudo abrir otra cosa: solo se cierra si sigue en Registrar
+    if (registroLateral()) $('inp-monto').focus();
+    else if (vistaActual === 'registrar') cerrarSubvista();
+  };
+  var dejarEnCola = function (texto) {
+    if (!encolarMovimiento(mov)) return toast('Sin conexión, y este navegador no deja guardarlo. Inténtalo cuando vuelva la señal.', 'error');
+    terminar();
+    renderTodo();
+    toast(texto);
+  };
+
+  if (!hayRed()) return dejarEnCola('Sin conexión: quedó guardado aquí y se sube solo');
+
+  $('btn-guardar').disabled = true;
   cargando(true);
+  escrituras++;
   google.script.run
     .withSuccessHandler(function (resp) {
-      datos = resp;
-      guardarCacheDatos(resp);
+      escrituras++;
       cargando(false);
-      habilitarGuardar(true);
-      renderTodo();
-      toast(MENSAJES_OK.agregarMovimiento, 'exito');
+      $('btn-guardar').disabled = false;
       terminar();
+      recibirDatos(resp);
+      toast(MENSAJES_OK.agregarMovimiento);
     })
     .withFailureHandler(function (err) {
+      escrituras++;
       cargando(false);
-      habilitarGuardar(true);
-      // Si se cayó la red a mitad, el movimiento no se pierde: va a la cola.
-      // Si el servidor lo RECHAZÓ (categoría inexistente, etc.), encolarlo solo
-      // repetiría el error: se muestra y el usuario conserva lo que escribió.
-      if (!hayRed()) {
-        encolarMovimiento(mov);
-        terminar();
-        toast('Se fue la conexión: guardado en el teléfono, se subirá solo', 'exito');
-      } else {
-        toast(err && err.message ? err.message : 'Error de conexión', 'error');
-      }
+      $('btn-guardar').disabled = false;
+      // Sin red va a la cola. Si el servidor lo rechazó, encolarlo repetiría el
+      // error: se dice qué pasó y queda lo escrito.
+      if (esFalloDeRed(err)) dejarEnCola('Se fue la conexión: quedó guardado aquí y se sube solo');
+      else toast(textoError(err), 'error');
     })
     .agregarMovimiento(mov);
 }
 
-/** Marca "Hoy" o "Ayer" si la fecha elegida es una de esas. */
-function marcarFechaRapida() {
-  var v = $('inp-fecha').value;
-  document.querySelectorAll('.chip-fecha').forEach(function (b) {
-    var d = new Date();
-    d.setDate(d.getDate() - Number(b.dataset.dias));
-    marcarActivo(b, v === Utilities_fmt(d));
+/** Abre Registrar. `con` puede traer { tipo, cuenta, destino } ya elegidos. */
+function abrirRegistrar(con) {
+  con = con || {};
+  $('toast').hidden = true; // el "guardado" del anterior taparía el botón Guardar
+  if (con.cuenta) cuentaSel = con.cuenta;
+  if (con.destino) destinoSel = con.destino;
+  elegirTipo(con.tipo || tipoSel);
+  // El celular pudo quedar abierto desde ayer con la fecha de ayer
+  if (!$('inp-monto').value) { $('inp-fecha').value = hace(0); marcarFecha(); }
+  if (registroLateral()) return $('inp-monto').focus();
+  location.hash = '#registrar';
+  // En el celular no se enfoca: el teclado taparía media pantalla antes de elegir
+  if (esEscritorio()) setTimeout(function () { $('inp-monto').focus(); }, 60);
+}
+
+function conectarRegistrar() {
+  // Tocar fuera cierra la lista. No sirve mirar el foco: en iPhone un botón tocado
+  // no lo recibe, y la lista se cerraría antes de alcanzar a elegir.
+  document.addEventListener('pointerdown', function (e) {
+    document.querySelectorAll('.elegir').forEach(function (c) { if (c.cerrar && !c.contains(e.target)) c.cerrar(); });
   });
+  $('inp-fecha').value = hace(0);
+  marcarFecha();
+  marcarOpcion('tipos', 'tipo', tipoSel);
+  conectarOpciones('tipos', 'tipo', elegirTipo);
+  // submit y no onclick: así Enter guarda y el teclado del celular ofrece la tecla
+  $('form-registrar').addEventListener('submit', function (e) { e.preventDefault(); guardar(); });
+
+  $('inp-monto').addEventListener('input', function () {
+    formatearExpresionEnVivo(this); // 12000+8500 -> 12.000 + 8.500
+    quitarFalta('bloque-monto');
+    pintarResultadoMonto();
+  });
+  $('inp-valor-destino').addEventListener('input', function () {
+    formatearMontoEnVivo(this, false);
+    quitarFalta('bloque-valor-destino');
+  });
+  $('btn-invertir').onclick = function () {
+    var t = cuentaSel;
+    cuentaSel = destinoSel;
+    destinoSel = t;
+    renderRegistrar();
+  };
+  $('cat-buscar').addEventListener('input', renderCategorias);
+  $('cat-buscar').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // elige la primera en vez de guardar a medio llenar
+    var primera = this.value.trim() && $('lista-categorias').querySelector('.cats-titulo + .cats .cat');
+    if (primera) primera.click();
+  });
+  document.querySelectorAll('[data-dias]').forEach(function (b) {
+    b.onclick = function () { $('inp-fecha').value = hace(Number(b.dataset.dias)); quitarFalta('bloque-fecha'); marcarFecha(); };
+  });
+  $('inp-fecha').addEventListener('input', function () { quitarFalta('bloque-fecha'); marcarFecha(); });
+  $('inp-fecha').addEventListener('click', function () { if (this.showPicker) try { this.showPicker(); } catch (e) { /* ya abierto */ } });
 }
 </script>

@@ -1,139 +1,78 @@
 <style>
   /* =====================================================================
-     Finanzas App — BASE
-     Etiquetas HTML, el contenedor de la página, la tarjeta y los textos que se
-     repiten en todas las vistas. Nada de aquí es "un componente con nombre":
-     son los cimientos sobre los que se apoyan los demás archivos.
+     Finanzas App — BASE: etiquetas HTML, textos y campos de formulario.
      ===================================================================== */
-
   html { -webkit-text-size-adjust: 100%; }
   body {
-    font-family: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
-    font-size: var(--t-cuerpo);
-    background: var(--fondo);
-    color: var(--texto);
-    min-height: 100vh;
+    font: 15px/1.4 "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--fondo); color: var(--tinta); min-height: 100vh;
   }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; text-align: inherit; cursor: pointer; }
+  a { color: inherit; }
+  b { font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accion); outline-offset: 2px; }
 
-  /* En PC el contenido se centra como un teléfono; el bloque de escritorio de
-     estilos-vistas.html lo ensancha y lo corre para dejar sitio al menú. */
-  .contenedor {
-    max-width: var(--ancho-movil);
-    margin: 0 auto;
-    padding: var(--e3) var(--pad-tarjeta) calc(84px + env(safe-area-inset-bottom));
-  }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+  h2 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 
-  /* Iconos SVG (sprite en index.html). El color lo hereda de currentColor. */
+  /* Iconos SVG (sprite en index.html): el color lo heredan del texto */
   .ic {
-    width: var(--ic); height: var(--ic); flex: none;
-    fill: none; stroke: currentColor; stroke-width: 2;
-    stroke-linecap: round; stroke-linejoin: round;
+    width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
+    stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
   }
-  .ic-mini { width: var(--ic-mini); height: var(--ic-mini); }
-  .ic-nav { width: var(--ic-nav); height: var(--ic-nav); stroke-width: 1.8; }
 
-  /* Transiciones cortas y uniformes (los que tienen animación propia, aparte) */
-  .chip, .btn-tipo, .btn-mini, .btn-secundario, .btn-principal, .btn-peligro,
-  .btn-icono, .nav-btn, .tarjeta-cuenta, .mov, .fila-cat, .swatch, .enlace {
-    transition: background-color var(--trans) ease, border-color var(--trans) ease,
-                color var(--trans) ease, box-shadow var(--trans) ease,
-                transform var(--trans) ease, opacity var(--trans) ease;
+  /* Cifras: del mismo ancho para que las columnas alineen, y sin partirse */
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .suave { color: var(--tinta-2); }
+  .entra { color: var(--entra); }
+  .mal { color: var(--error); }
+  .chica { font-size: 13px; color: var(--tinta-2); }
+  .ayuda { font-size: 13.5px; color: var(--tinta-2); margin: 8px 0; max-width: 65ch; }
+  .ayuda:empty { display: none; }
+  .cifra { font-size: 32px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; margin-top: 4px; }
+
+  .contenedor { padding: 0 var(--margen) calc(var(--alto-nav) + 40px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 14px 0; }
+  .header-botones { display: flex; align-items: center; gap: 8px; }
+  .marca { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .marca svg { width: 28px; height: 28px; flex: none; }
+  .marca rect { fill: var(--accion); }
+  .marca path { stroke: var(--sobre-accion); stroke-width: 3; stroke-linecap: round; }
+
+  .vista { display: none; }
+  .vista.activa { display: block; }
+  section section, .bloque { margin-top: 30px; }
+
+  /* Título a la izquierda, dato o acción a la derecha */
+  .cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .cab > b { font-weight: 600; }
+
+  /* ----------------------------------------------------- Campos */
+  label, .rotulo { display: block; font-size: 13.5px; font-weight: 600; color: var(--tinta-2); margin: 16px 0 6px; }
+  input[type="text"], input[type="search"], input[type="date"], input[type="number"], select {
+    width: 100%; min-width: 0; height: 48px; padding: 0 13px;
+    border: 1px solid var(--borde-campo); border-radius: var(--radio);
+    background: var(--fondo); font-size: 16px; /* con menos, iOS hace zoom al tocar */
   }
-  .chip:active, .btn-tipo:active, .btn-mini:active, .btn-secundario:active,
-  .btn-principal:active, .btn-icono:active, .mov:active { transform: scale(.97); }
+  input::placeholder { color: var(--tinta-2); opacity: 1; }
+  input:focus-visible, select:focus-visible { outline-offset: -1px; }
+  .dos-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .dos-campos > * { min-width: 0; }
+
+  /* La cifra ES el control: sin caja, con una línea debajo */
+  .campo-monto {
+    display: flex; align-items: baseline; gap: 8px; font-size: 24px; font-weight: 600;
+    letter-spacing: -.02em; border-bottom: 1.5px solid var(--tinta); padding-bottom: 4px;
+  }
+  .campo-monto span { color: var(--tinta-2); white-space: nowrap; }
+  .campo-monto input[type="text"] {
+    flex: 1; height: 40px; padding: 0; border: 0; border-radius: 0; font-size: inherit;
+    letter-spacing: inherit; font-variant-numeric: tabular-nums; outline: none;
+  }
+  .campo-monto:focus-within { border-color: var(--accion); box-shadow: 0 1.5px 0 var(--accion); }
+
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
   }
-
-  /* ------------------------------------------------ Encabezado de la página */
-  header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: var(--gap-chip) var(--e0) var(--e3);
-  }
-  h1 { font-size: var(--t-titulo); color: var(--texto); font-weight: 800; letter-spacing: -0.02em; }
-  .header-botones { display: flex; gap: var(--e2); }
-  .btn-icono {
-    width: var(--alto-toque-min); height: var(--alto-toque-min);
-    border: 1px solid var(--borde-tarjeta); border-radius: 50%;
-    background: var(--tarjeta); box-shadow: var(--sombra-1);
-    color: var(--texto-suave); cursor: pointer;
-    display: inline-flex; align-items: center; justify-content: center;
-  }
-  .btn-icono:hover { color: var(--acento); }
-  #btn-refrescar:active .ic { transform: rotate(180deg); transition: transform .3s; }
-
-  /* ------------------------------------------------------------ Vistas */
-  .vista { display: none; }
-  /* Cambio de pestaña con una entrada suave (el display real de Registrar,
-     flex, lo fija su propia regla más específica; la animación aplica igual). */
-  .vista.activa { display: block; animation: aparecer .2s ease both; }
-  @keyframes aparecer { from { opacity: 0; transform: translateY(5px); } }
-
-  /* ------------------------------------------------------------ Tarjeta */
-  .tarjeta {
-    background: var(--tarjeta); border-radius: var(--radio);
-    border: 1px solid var(--borde-tarjeta); box-shadow: var(--sombra-1);
-    padding: var(--pad-tarjeta) var(--e4); margin-bottom: var(--e3);
-  }
-
-  /* Encabezado de sección: etiqueta a la izquierda, acción a la derecha */
-  .titulo-seccion {
-    display: flex; align-items: center; justify-content: space-between;
-    margin: var(--e1) var(--e1) var(--e2);
-  }
-  .titulo-seccion .etiqueta { margin-bottom: 0; }
-  /* Fila etiqueta + botón (ej: "Presupuestos del mes  [Editar]") */
-  .etiqueta-fila { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--e2); }
-  .etiqueta-fila .etiqueta { margin-bottom: 0; }
-
-  /* ------------------------------------------------------------- Textos */
-  .etiqueta {
-    display: block; font-size: var(--t-seccion); font-weight: 600;
-    color: var(--texto-suave); text-transform: uppercase;
-    letter-spacing: .4px; margin-bottom: var(--e2);
-  }
-  .mini { font-size: var(--t-seccion); color: var(--texto-suave); display: block; }
-  /* Equivalente en moneda base de una cuenta en otra moneda: secundario pero
-     legible (el saldo nativo manda, pero el usuario piensa en su moneda base). */
-  .equiv { font-size: var(--t-dato); font-weight: 500; color: var(--texto); display: block; }
-  /* Código de moneda discreto junto a una cifra clave ("$ 2.544.390 COP") */
-  .cod-moneda { font-size: .55em; font-weight: 600; color: var(--texto-suave); margin-left: var(--e0); }
-  .ayuda { font-size: var(--t-nota); color: var(--texto-suave); line-height: 1.45; margin: var(--gap-chip) 0; }
-  .ayuda:empty { display: none; }
-  .valor-grande { font-size: var(--t-cifra-grande); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .verde { color: var(--verde); }
-  .rojo { color: var(--rojo); }
-
-  /* ----------------------------------------------------- Campos de formulario */
-  .fila-doble { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e3); }
-  input[type="date"], input[type="text"], input[type="search"], select {
-    width: 100%; min-height: var(--alto-toque); padding: var(--e2) var(--e3);
-    border: 1.5px solid var(--borde); border-radius: var(--radio-chip);
-    font: inherit; font-size: var(--t-boton); background: var(--tarjeta); color: var(--texto);
-  }
-  input:focus-visible, select:focus-visible { outline: 2px solid var(--acento); outline-offset: -1px; }
-
-  /* Buscador con icono dentro (el icono vive en index.html) */
-  .campo-buscar { position: relative; }
-  .campo-buscar .ic {
-    position: absolute; left: var(--e3); top: 50%; transform: translateY(-50%);
-    color: var(--texto-suave); pointer-events: none; width: 18px; height: 18px;
-  }
-  .campo-buscar input { padding-left: 38px; }
-
-  /* Campo de monto: la cifra ES el control, sin caja alrededor */
-  .campo-monto {
-    display: flex; align-items: center; gap: var(--e2);
-    font-size: var(--t-monto); font-weight: 700; color: var(--texto);
-    font-variant-numeric: tabular-nums;
-  }
-  .campo-monto span { color: var(--texto-suave); }
-  .campo-monto.compacto { font-size: var(--t-monto-chico); padding: var(--gap-chip) 0; }
-  /* Por id: si no, la regla general de input[type=text] de más arriba les gana */
-  #inp-monto, #aj-real, #si-valor, #mes-ajuste-valor, #nc-saldo {
-    flex: 1; border: none; outline: none; font: inherit;
-    min-width: 0; background: transparent; padding: 0; border-radius: 0;
-  }
-  #inp-monto::placeholder, #aj-real::placeholder, #si-valor::placeholder,
-  #mes-ajuste-valor::placeholder, #nc-saldo::placeholder { color: var(--placeholder); }
 </style>

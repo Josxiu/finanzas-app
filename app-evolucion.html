@@ -1,592 +1,293 @@
 <script>
 /* =====================================================================
-   Finanzas App — Vista Evolución: mes a mes, insights, composición y categorías en el tiempo.
+   Finanzas App — Análisis. El mes elegido arriba manda en toda la página, y cada
+   bloque responde una pregunta: ¿voy gastando más que antes?, ¿me quedó algo?,
+   ¿en qué se fue?, ¿esa categoría viene subiendo?, ¿cómo van los meses?
+
+   Los ajustes de saldo y lo extraordinario no son hábitos: van aparte, dichos en
+   una nota, para que un mes raro no aplaste a los demás.
    ===================================================================== */
+var CATS_APARTE = ['Ajuste', 'Extraordinario']; // las mismas de esAparte_ en el servidor
+var mesAnalisis = null;  // 'yyyy-MM'; null = el actual
+var catAnalisis = null;  // la categoría abierta
 
-// ============================================================ PESTAÑAS
-// Análisis tiene dos pestañas: Categorías (el mes por categoría) y Evolución
-// (las gráficas en el tiempo). La elegida se recuerda en este navegador.
-var tabAnalisis = (function () {
-  try { return localStorage.getItem('tabAnalisis') === 'evol' ? 'evol' : 'cats'; } catch (e) { return 'cats'; }
-})();
-var mesAnalisis = null; // 'yyyy-MM' elegido en la pestaña Categorías; null = el actual
-
-function aplicarTabAnalisis() {
-  document.querySelectorAll('.seg-tab').forEach(function (b) {
-    var on = b.dataset.tab === tabAnalisis;
-    b.classList.toggle('activa', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
-  });
-  $('analisis-cats').hidden = tabAnalisis !== 'cats';
-  $('analisis-evol').hidden = tabAnalisis !== 'evol';
+/** Ingresos y gastos normales de un mes (COP). */
+function normalDe(m) {
+  var a = m.aparte || { ingresos: 0, gastos: 0 };
+  return { entro: m.ingresos - a.ingresos, salio: m.gastos - a.gastos };
+}
+/** Lo que un mes sumó o restó por ajustes de saldo y cosas extraordinarias. */
+function netoAparte(m) { return m.aparte ? m.aparte.ingresos - m.aparte.gastos : 0; }
+/** Para que empezó + neto + aparte dé lo que hay: la línea debajo de las cifras del mes. */
+function textoAparte(m) {
+  var a = netoAparte(m);
+  return Math.abs(a) >= 1 ? 'Aparte, ' + fmtBaseSigno(a) + ' en ajustes o extraordinarios.' : '';
+}
+/** Mes de la cuenta más antigua: antes de eso no hay saldos. */
+function mesInicial() {
+  return datos.cuentas.map(function (c) { return c.fechaCorte; }).sort()[0].substring(0, 7);
+}
+function mesesConDatos() {
+  if (!datos.cuentas.length) return [];
+  var desde = mesInicial();
+  return datos.resumen.meses.filter(function (m) { return m.mes >= desde || m.ingresos || m.gastos; });
 }
 
-/**
- * Pestaña Categorías: el gasto de UN mes por categoría (dona grande, total,
- * comparación con el mes anterior y lista con la barra del presupuesto).
- * Los meses salen de datos.resumen.meses (los últimos 12).
- */
-function renderAnalisisCats() {
-  var meses = datos.resumen.meses;
-  var idx = meses.length - 1;
-  if (mesAnalisis) {
-    for (var k = 0; k < meses.length; k++) if (meses[k].mes === mesAnalisis) idx = k;
+function renderAnalisis() {
+  var meses = mesesConDatos();
+  $('analisis').hidden = !meses.length;
+  $('an-vacio').hidden = !!meses.length;
+  document.querySelector('.cab-analisis').hidden = !meses.length;
+  if (!meses.length) return;
+  var i = meses.map(function (m) { return m.mes; }).indexOf(mesAnalisis);
+  if (i < 0) i = meses.length - 1;
+  var m = meses[i], antes = meses[i - 1] || null;
+  $('an-mes-txt').textContent = mayuscula(mesLargo(m.mes));
+  $('an-mes-ant').disabled = i === 0;
+  $('an-mes-sig').disabled = i === meses.length - 1;
+  $('an-mes-ant').onclick = function () { elegirMes(meses[i - 1].mes); };
+  $('an-mes-sig').onclick = function () { elegirMes(meses[i + 1].mes); };
+
+  renderRitmo(m, antes);
+  renderFlujo(meses, i);
+  renderCategoriasMes(m, antes);
+  renderTablaMeses(meses, i);
+}
+function elegirMes(mes) { mesAnalisis = mes; renderAnalisis(); }
+
+/** "$ 48.000 menos", "$ 12.000 más" o "Igual" */
+function comparado(ahora, antes) {
+  var d = redondoBase(ahora) - redondoBase(antes);
+  return Math.abs(d) < 0.01 ? 'Igual' : fmtNativo(Math.abs(d), monedaBase) + (d > 0 ? ' más' : ' menos');
+}
+
+// ------------------------------------------------ ¿Voy gastando más que antes?
+function renderRitmo(m, antes) {
+  var gasto = normalDe(m).salio, esActual = m.mes === datos.hoy.substring(0, 7);
+  var hoy = esActual ? Number(datos.hoy.substring(8, 10)) : diasDelMes(m.mes);
+  $('an-gasto').textContent = fmtBase(gasto);
+  // La copia guardada de una versión anterior no trae el gasto día a día
+  var hay = !!m.gastoPorDia;
+  $('graf-ritmo').hidden = $('an-gasto-leyenda').hidden = !hay;
+  var acumular = function (x, dias) {
+    var t = 0;
+    return x.gastoPorDia.slice(0, dias).map(function (v) { return t += aBase(v); });
+  };
+  var conAntes = hay && antes && normalDe(antes).salio > 0;
+  var previo = conAntes ? acumular(antes, diasDelMes(antes.mes)) : null;
+  var nombre = mayuscula(mesLargo(m.mes)), nomAntes = antes ? mesLargo(antes.mes) : '';
+  $('an-gasto-vs').textContent = conAntes
+    ? comparado(gasto, previo[Math.min(hoy, previo.length) - 1] * tasaBase()) + ' que en ' + nomAntes + (esActual && hoy < previo.length ? ' a esta fecha' : '')
+    : gasto ? fmtBase(gasto / hoy) + ' por día' : 'Sin gastos este mes';
+  if (!hay) return;
+  var actual = acumular(m, hoy), dias = diasDelMes(m.mes);
+  $('an-gasto-leyenda').hidden = !conAntes;
+  if (conAntes) {
+    pintarEn($('an-gasto-leyenda'), [
+      nodo('span', '', [nodo('i', 'linea'), document.createTextNode(nombre)]),
+      nodo('span', '', [nodo('i', 'linea antes'), document.createTextNode(mayuscula(nomAntes))])
+    ]);
   }
-  var m = meses[idx], prev = idx > 0 ? meses[idx - 1] : null;
-  var esActual = idx === meses.length - 1;
-  $('an-mes-txt').textContent = nombreMes(m.mes);
-  $('an-mes-ant').disabled = idx === 0;
-  $('an-mes-sig').disabled = esActual;
-
-  var g = m.gastosPorCategoria || {};
-  var gPrev = prev ? (prev.gastosPorCategoria || {}) : {};
-  var cats = Object.keys(g).filter(function (c) { return g[c] > 0; })
-    .sort(function (a, b) { return g[b] - g[a]; });
-  var total = cats.reduce(function (s, c) { return s + g[c]; }, 0);
-  $('an-vacio').hidden = total > 0;
-  $('an-lista').hidden = total <= 0;
-
-  // Dona: las 5 mayores con color propio y el resto juntas en gris
-  var partes = cats.slice(0, 5).map(function (c, i) { return { valor: g[c], color: 'var(--dona-' + (i + 1) + ')' }; });
-  if (cats.length > 5) {
-    partes.push({ valor: cats.slice(5).reduce(function (s, c) { return s + g[c]; }, 0), color: 'var(--dona-6)' });
-  }
-  dibujarDona($('an-dona'), partes, total, { c: 95, r: 72, grosor: 22 });
-  // En el centro va la cifra CORTA: el monto completo no cabe en el agujero
-  $('an-dona-corto').textContent = total > 0 ? etiquetaCortaBase(total) : '—';
-  $('an-total').textContent = fmtBase(total);
-
-  var delta = $('an-delta');
-  delta.hidden = !(prev && prev.gastos > 0);
-  if (!delta.hidden) {
-    var pct = Math.round((m.gastos - prev.gastos) / prev.gastos * 100);
-    var mesPrev = nombreMes(prev.mes).split(' ')[0];
-    delta.textContent = pct === 0 ? 'Igual que ' + mesPrev
-      : Math.abs(pct) + '% ' + (pct < 0 ? 'menos' : 'más') + ' que ' + mesPrev;
-    delta.className = 'chip-delta an-delta ' + (pct > 0 ? 'sube' : 'baja');
-  }
-
-  var dias = esActual ? Number(datos.hoy.substring(8, 10)) : diasDelMes(m.mes);
-  $('an-prom').textContent = fmtBase(total / Math.max(dias, 1));
-
-  var topes = {};
-  (datos.presupuestos || []).forEach(function (p) { topes[p.categoria] = p.tope; });
-  var sumTope = 0, sumUsado = 0;
-  Object.keys(topes).forEach(function (c) { sumTope += topes[c]; sumUsado += g[c] || 0; });
-  $('an-presup-box').hidden = sumTope <= 0;
-  $('an-presup').textContent = sumTope > 0 ? Math.round(sumUsado / sumTope * 100) + '%' : '—';
-
-  // Lista: cada categoría con su parte del total, cambio vs el mes anterior y,
-  // si tiene presupuesto, cuánto lleva de él. Tocarla abre sus movimientos.
-  var iconos = {};
-  datos.categorias.forEach(function (c) { iconos[c.categoria] = c.icono; });
-  var lista = $('an-lista');
-  lista.innerHTML = '';
-  cats.forEach(function (c, i) {
-    var fila = document.createElement('button');
-    fila.type = 'button';
-    fila.className = 'an-fila';
-    fila.onclick = function () { irACategoria(c, m.mes); };
-
-    var arriba = document.createElement('div');
-    arriba.className = 'an-fila-top';
-    var ico = document.createElement('span');
-    ico.className = 'an-ico';
-    pintarIconoCat(ico, { categoria: c, icono: iconos[c] });
-    var info = document.createElement('div');
-    info.className = 'an-info';
-    var nom = document.createElement('div');
-    nom.className = 'an-nombre';
-    nom.textContent = c; // textContent: el nombre viene de la hoja
-    var sub = document.createElement('div');
-    sub.className = 'an-sub';
-    sub.textContent = Math.round(g[c] / total * 100) + '% del gasto';
-    info.appendChild(nom); info.appendChild(sub);
-    var der = document.createElement('div');
-    der.className = 'an-der';
-    var val = document.createElement('div');
-    val.className = 'an-valor';
-    val.textContent = fmtBase(g[c]);
-    var cmp = document.createElement('div');
-    cmp.className = 'an-cmp';
-    if (prev) {
-      var antes = gPrev[c] || 0;
-      if (antes <= 0) { cmp.textContent = 'nueva'; }
-      else {
-        var p = Math.round((g[c] - antes) / antes * 100);
-        cmp.textContent = p === 0 ? 'igual' : (p > 0 ? '+ ' : '− ') + Math.abs(p) + '%';
-        cmp.classList.add(p > 0 ? 'rojo' : (p < 0 ? 'verde' : 'x'));
-      }
+  graficaLinea($('graf-ritmo'), {
+    alto: esEscritorio() ? 230 : 190, desdeCero: true,
+    series: conAntes ? [{ valores: actual }, { valores: previo, clase: 'antes' }] : [{ valores: actual }], puntos: dias, // el mes entero, aunque vaya a la mitad
+    marcasX: [1, 10, 20, dias].map(function (d) { return [d - 1, d]; }),
+    descripcion: 'Gasto acumulado de ' + nombre + ': ' + fmtBase(gasto),
+    tip: function (d) {
+      var filas = [];
+      if (d < actual.length) filas.push([nombre, fmtNativo(redondoBase(actual[d] * tasaBase()), monedaBase)]);
+      if (conAntes && d < previo.length) filas.push([mayuscula(nomAntes), fmtNativo(redondoBase(previo[d] * tasaBase()), monedaBase)]);
+      return { titulo: 'Hasta el ' + (d + 1), filas: filas };
     }
-    der.appendChild(val); der.appendChild(cmp);
-    arriba.appendChild(ico); arriba.appendChild(info); arriba.appendChild(der);
-    fila.appendChild(arriba);
-
-    if (topes[c] > 0) {
-      var frac = g[c] / topes[c];
-      var barra = document.createElement('div');
-      barra.className = 'an-barra';
-      var pista = document.createElement('div');
-      pista.className = 'barra';
-      var rell = document.createElement('div');
-      rell.className = 'barra-relleno';
-      rell.style.width = Math.min(frac, 1) * 100 + '%';
-      rell.style.background = frac >= 0.9 ? 'var(--barra-sale)' : 'var(--dona-' + Math.min(i + 1, 6) + ')';
-      pista.appendChild(rell);
-      var txt = document.createElement('span');
-      txt.className = 'an-tope' + (frac >= 0.9 ? ' rojo' : '');
-      txt.textContent = Math.round(frac * 100) + '% de ' + fmtBase(topes[c]);
-      barra.appendChild(pista); barra.appendChild(txt);
-      fila.appendChild(barra);
-    }
-    lista.appendChild(fila);
   });
 }
 
-// ============================================================ MESES
-/** Mes ('yyyy-MM') de la fecha de corte más antigua: antes de eso no hay saldos. */
-function corteMesGlobal() {
-  var corteMin = null;
-  datos.cuentas.forEach(function (c) {
-    if (!corteMin || c.fechaCorte < corteMin) corteMin = c.fechaCorte;
+// ------------------------------------------------ ¿Me quedó algo?
+/** Meses seguidos con el elegido a la vista, y hasta dos de los que le siguen. */
+function mesesAlrededor(meses, i, cuantos) {
+  var desde = Math.max(0, Math.min(i + Math.min(2, meses.length - 1 - i) - cuantos + 1, meses.length - cuantos));
+  return meses.slice(desde, desde + cuantos);
+}
+function renderFlujo(meses, i) {
+  var m = meses[i], n = normalDe(m), neto = n.entro - n.salio;
+  $('an-neto').textContent = fmtBaseSigno(neto);
+  $('an-neto').className = 'cifra num' + (neto > 0 ? ' entra' : '');
+  var esActual = m.mes === datos.hoy.substring(0, 7);
+  $('an-neto-txt').textContent = !n.entro && !n.salio ? 'Sin movimientos este mes' : !n.entro ? 'Sin ingresos este mes'
+    : (neto < 0 ? 'Salió más de lo que entró en ' : esActual ? 'Te van quedando en ' : 'Te quedaron en ') + mesLargo(m.mes);
+
+  var lista = mesesAlrededor(meses, i, esEscritorio() ? 12 : 6);
+  graficaBarras($('graf-flujo'), {
+    alto: esEscritorio() ? 230 : 200, clases: ['g-entra', 'g-sale'],
+    grupos: lista.map(function (x) {
+      var v = normalDe(x);
+      return { etiqueta: MESES[Number(x.mes.substring(5)) - 1], valores: [aBase(v.entro), aBase(v.salio)], elegido: x === m };
+    }),
+    descripcion: 'Lo que entró y salió en ' + lista.length + ' meses. En ' + mesLargo(m.mes) + ' entró ' + fmtBase(n.entro) + ' y salió ' + fmtBase(n.salio),
+    tip: function (k) {
+      var v = normalDe(lista[k]);
+      return { titulo: mayuscula(mesLargo(lista[k].mes)), filas: [['Entró', fmtBase(v.entro)], ['Salió', fmtBase(v.salio)], ['Quedó', fmtBaseSigno(v.entro - v.salio)]] };
+    },
+    alTocar: function (k) { if (lista[k] !== m) elegirMes(lista[k].mes); }
   });
-  return (corteMin || '').substring(0, 7);
+
+  var a = m.aparte || { ingresos: 0, gastos: 0 }, partes = [];
+  if (a.ingresos >= 1) partes.push(fmtBase(a.ingresos) + ' que entraron');
+  if (a.gastos >= 1) partes.push(fmtBase(a.gastos) + ' que salieron');
+  $('an-aparte').textContent = partes.length ? 'Aparte van ' + partes.join(' y ') + ' por ajustes de saldo o cosas extraordinarias.' : '';
 }
 
-/** Meses que vale la pena listar: desde la fecha de corte, o con movimientos. */
-function mesesVisibles() {
-  var corteMes = corteMesGlobal();
-  return datos.resumen.meses.filter(function (m) {
-    return m.mes >= corteMes || m.ingresos > 0 || m.gastos > 0;
+// ------------------------------------------------ ¿En qué se fue?
+function gastoDe(m, cat) { return m ? (m.gastosPorCategoria || {})[cat] || 0 : 0; }
+
+function renderCategoriasMes(m, antes) {
+  var cats = Object.keys(m.gastosPorCategoria || {}).filter(function (c) {
+    return CATS_APARTE.indexOf(c) < 0 && gastoDe(m, c) >= 1;
+  }).sort(function (a, b) { return gastoDe(m, b) - gastoDe(m, a); });
+  if (antes && !normalDe(antes).salio) antes = null; // sin con qué comparar, todo saldría "Nueva"
+  $('an-cats-vs').textContent = antes && cats.length ? 'frente a ' + mesLargo(antes.mes) : '';
+
+  // En PC siempre hay una abierta al lado; en el celular, solo la que se toque
+  if (cats.indexOf(catAnalisis) < 0) catAnalisis = null;
+  if (!catAnalisis && esEscritorio()) catAnalisis = cats[0] || null;
+
+  var mayor = cats.length ? gastoDe(m, cats[0]) : 0;
+  var filas = cats.map(function (c) {
+    var barra = nodo('i');
+    barra.style.width = gastoDe(m, c) / mayor * 100 + '%';
+    var f = nodo('button', 'an-cat', [
+      redondelCat(c), nodo('b', '', c), nodo('b', 'num', fmtBase(gastoDe(m, c))),
+      nodo('span', 'barra', [barra]),
+      nodo('small', 'num', !antes ? '' : gastoDe(antes, c) ? comparado(gastoDe(m, c), gastoDe(antes, c)) : 'Nueva')
+    ]);
+    marcarActivo(f, c === catAnalisis);
+    f.dataset.cat = c;
+    f.onclick = function () {
+      catAnalisis = c === catAnalisis && !esEscritorio() ? null : c;
+      renderAnalisis();
+    };
+    return f;
   });
+  var panel = $('an-cat');
+  $('analisis').insertBefore(panel, $('an-tabla')); // sacarlo antes de vaciar la lista
+  pintarEn($('an-lista'), filas.length ? filas : [nodo('p', 'vacio', 'Todavía no hay gastos en ' + mesLargo(m.mes) + '.')]);
+  panel.hidden = !catAnalisis;
+  if (!catAnalisis) return;
+  if (!esEscritorio()) $('an-lista').insertBefore(panel, filas[cats.indexOf(catAnalisis)].nextSibling);
+  renderUnaCategoria(m, catAnalisis);
 }
 
-function renderMeses() {
-  var cont = $('lista-meses');
-  cont.innerHTML = '';
-  var lista = mesesVisibles().slice().reverse(); // más reciente arriba
-  lista.forEach(function (m) {
-    var neto = m.ingresos - m.gastos;
-    var d = document.createElement('div');
-    d.className = 'mov';
-
-    var elIcono = document.createElement('div');
-    elIcono.className = 'icono';
-    elIcono.innerHTML = icono('calendario');
-    var centro = document.createElement('div');
-    centro.className = 'centro';
-    var desc = document.createElement('div');
-    desc.className = 'desc';
-    desc.textContent = nombreMes(m.mes) + (m.mes === datos.hoy.substring(0, 7) ? ' (en curso)' : '');
-    var sub = document.createElement('div');
-    sub.className = 'sub';
-    // Antes del corte no hay datos de saldos: mostrar un número sería mentir
-    sub.textContent = m.mes < corteMesGlobal()
-      ? 'Antes del corte — sin datos de saldos'
-      : 'Empezó con ' + fmtBase(m.inicio);
-    centro.appendChild(desc);
-    centro.appendChild(sub);
-    var monto = document.createElement('div');
-    monto.className = 'monto ' + (neto > 0 ? 'verde' : (neto < 0 ? 'rojo' : ''));
-    monto.textContent = (neto > 0 ? '+' : '') + fmtBase(neto);
-    monto.title = 'Neto del mes';
-
-    d.appendChild(elIcono);
-    d.appendChild(centro);
-    d.appendChild(monto);
-    d.onclick = function () { abrirMes(m); };
-    cont.appendChild(d);
+// ------------------------------------------------ ¿Viene subiendo?
+function renderUnaCategoria(m, cat) {
+  var tope = topeDe(cat), g = gastoDe(m, cat);
+  $('an-cat-nombre').textContent = cat + ', mes a mes';
+  $('an-cat-tope').textContent = !tope ? '' : g > tope ? 'Te pasaste por ' + fmtBase(g - tope) + ' del tope de ' + fmtBase(tope)
+    : Math.round(g / tope * 100) + ' % del tope de ' + fmtBase(tope);
+  var todos = mesesConDatos(), meses = mesesAlrededor(todos, todos.indexOf(m), esEscritorio() ? 8 : 6);
+  graficaBarras($('graf-cat'), {
+    alto: 170, clases: ['g-sale'], tope: tope ? aBase(tope) : 0,
+    grupos: meses.map(function (x) { return { etiqueta: MESES[Number(x.mes.substring(5)) - 1], valores: [aBase(gastoDe(x, cat))], elegido: x === m }; }),
+    descripcion: cat + ' en ' + meses.length + ' meses. En ' + mesLargo(m.mes) + ': ' + fmtBase(g),
+    tip: function (k) { return { titulo: mayuscula(mesLargo(meses[k].mes)), filas: [['', fmtBase(gastoDe(meses[k], cat))]] }; }
   });
-
-  if ($('vista-meses').classList.contains('activa')) renderEvolucion();
+  $('an-cat-ver').onclick = function () { irACategoria(cat, m.mes); };
+  // En PC sobra espacio al lado de la lista: los gastos más grandes de esa categoría.
+  // Si el mes no se ha traído completo, primero se trae: si no, faltarían gastos
+  var ultimo = datos.movimientos[datos.movimientos.length - 1];
+  var incompleto = !!ultimo && ultimo.fecha.substring(0, 7) >= m.mes && esEscritorio() && traerSiFaltan();
+  var grandes = !esEscritorio() || incompleto ? [] : datos.movimientos.filter(function (x) {
+    return x.tipo === 'Gasto' && x.categoria === cat && x.fecha.substring(0, 7) === m.mes;
+  }).sort(function (a, b) { return b.valor * tasaDe(b.cuenta) - a.valor * tasaDe(a.cuenta); }).slice(0, 3);
+  pintarEn($('an-cat-movs'), grandes.length < 2 ? [] : [nodo('div', 'dia', [nodo('span', '', 'Los más grandes')])].concat(grandes.map(function (x) { return filaMovimiento(x, { compacta: true }); })));
 }
 
-var chartComposicion = null, chartCatsTiempo = null;
-
-/**
- * Vista Evolución: TODO lo que es "a lo largo del tiempo".
- *
- * Desde v11 recibe la dona de categorías y las barras de ingresos vs gastos,
- * que estaban en el Panel, y suelta la línea de patrimonio, que estaba repetida
- * en las dos vistas con dos rangos distintos. Un solo `rangoSel` manda sobre
- * todo lo de aquí.
- */
-function renderEvolucion() {
-  aplicarTabAnalisis();
-  renderAnalisisCats();
-  // Las gráficas solo se dibujan con su pestaña a la vista: un canvas oculto
-  // se dibuja mal (y no hace falta gastar en él).
-  if (tabAnalisis !== 'evol') return;
-  // Estas partes son HTML puro (no dependen de Chart.js): siempre se pintan.
-  renderTablaMeses();
-  renderInsights();
-  marcarChipsRango();
-  // Chips de vista de cada gráfica
-  document.querySelectorAll('[data-vbarras]').forEach(function (b) {
-    marcarActivo(b, b.dataset.vbarras === vistaBarras);
-  });
-  document.querySelectorAll('[data-vcats]').forEach(function (b) {
-    marcarActivo(b, b.dataset.vcats === vistaCats);
-  });
-  // El botón de granularidad es un interruptor: muestra el modo actual
-  $('chip-gran-txt').textContent = granBarras === 'dia' ? 'Por día' : 'Por mes';
-
-  if (!hayChart()) return;
-  renderGraficaCategorias();
-  renderGraficaBarras();
-  renderComposicion();
-  renderCatsTiempo();
-}
-
-/** Fin de patrimonio de un mes = inicio del mes siguiente (o patrimonio si es el actual). */
-function finDeMes_(mes) {
+// ------------------------------------------------ ¿Cómo van los meses?
+/** Con cuánto terminó un mes: con lo que empezó el siguiente. */
+function finDeMes(mes) {
   var todos = datos.resumen.meses;
-  for (var i = 0; i < todos.length; i++) {
-    if (todos[i].mes === mes) {
-      return (i + 1 < todos.length) ? todos[i + 1].inicio : datos.patrimonio;
-    }
-  }
+  for (var i = 0; i < todos.length - 1; i++) if (todos[i].mes === mes) return todos[i + 1].inicio;
   return datos.patrimonio;
 }
-
-/** (2) Tabla mes a mes: inicio, ingresos, gastos, neto, fin, % cambio.
-    Ingresos/gastos/neto se conocen siempre; inicio/fin/% solo desde el corte. */
-function renderTablaMeses() {
-  var corteMes = corteMesGlobal();
-  var lista = mesesVisibles().slice().reverse(); // reciente arriba
-  var mesHoy = datos.hoy.substring(0, 7);
-  var filas = lista.map(function (m) {
-    var neto = m.ingresos - m.gastos;
-    var clsNeto = neto > 0 ? 'verde' : (neto < 0 ? 'rojo' : '');
-    var conSaldos = m.mes >= corteMes; // antes del corte no hay saldos fiables
-    var inicioTxt = '—', finTxt = '—', pctTxt = '—', clasePct = '';
-    if (conSaldos) {
-      var fin = finDeMes_(m.mes);
-      var pct = m.inicio !== 0 ? Math.round((fin - m.inicio) / Math.abs(m.inicio) * 100) : null;
-      clasePct = pct === null ? '' : (pct >= 0 ? 'verde' : 'rojo');
-      inicioTxt = fmtBase(m.inicio);
-      finTxt = fmtBase(fin);
-      pctTxt = pct === null ? '—' : (pct >= 0 ? '+' : '') + pct + '%';
-    }
-    return '<tr class="' + (m.mes === mesHoy ? 'mes-actual' : '') + '">' +
-      '<td>' + nombreMes(m.mes) + (m.mes === mesHoy ? ' •' : '') + '</td>' +
-      '<td>' + inicioTxt + '</td>' +
-      '<td class="verde">' + fmtBase(m.ingresos) + '</td>' +
-      '<td class="rojo">' + fmtBase(m.gastos) + '</td>' +
-      '<td class="' + clsNeto + '">' + (neto > 0 ? '+' : '') + fmtBase(neto) + '</td>' +
-      '<td>' + finTxt + '</td>' +
-      '<td class="' + clasePct + '">' + pctTxt + '</td>' +
-    '</tr>';
+function renderTablaMeses(meses, elegido) {
+  $('an-tabla').hidden = meses.length < 2;
+  var corte = mesInicial();
+  var hayAparte = meses.some(netoAparte); // la columna solo si tiene algo que decir
+  var celda = function (tag, texto, clase) { return nodo(tag, clase || '', texto); };
+  var enc = nodo('tr', '', [celda('th', 'Mes'), celda('th', 'Entró', 'solo-pc'), celda('th', 'Salió', 'solo-pc'), celda('th', 'Quedó'),
+    hayAparte ? celda('th', 'Aparte', 'solo-pc') : null, celda('th', 'Patrimonio al final')]);
+  var filas = meses.slice().reverse().map(function (m) {
+    var n = normalDe(m), neto = n.entro - n.salio;
+    var b = nodo('button', '', mayuscula(mesLargo(m.mes)));
+    b.onclick = function () { abrirMes(m); };
+    return nodo('tr', '', [nodo('td', '', [b]), celda('td', fmtBase(n.entro), 'solo-pc'), celda('td', fmtBase(n.salio), 'solo-pc'),
+      celda('td', fmtBaseSigno(neto), neto > 0 ? 'entra' : ''),
+      hayAparte ? celda('td', netoAparte(m) ? fmtBaseSigno(netoAparte(m)) : '—', 'solo-pc') : null,
+      celda('td', m.mes < corte ? '—' : fmtBase(finDeMes(m.mes)))]);
   });
-  // Sin nombres de usuario aquí: solo meses y números, innerHTML es seguro
-  $('tabla-meses').innerHTML =
-    '<thead><tr><th>Mes</th><th>Inicio</th><th>Ingresos</th><th>Gastos</th>' +
-    '<th>Neto</th><th>Fin</th><th>%</th></tr></thead><tbody>' + filas.join('') + '</tbody>';
+  pintarEn($('tabla-meses'), [enc].concat(filas));
 }
 
-/** (3) Tarjetas de insight: mejor/peor mes, promedio de gasto 3M, tasa de ahorro. */
-function renderInsights() {
-  var mesHoy = datos.hoy.substring(0, 7);
-  // Ingresos/gastos/neto se conocen para todo mes con actividad, así que
-  // mejor/peor mes y el promedio pueden mirar más atrás que la fecha de corte.
-  var conDatos = mesesVisibles();
-
-  function tarjeta(k, v, s, clase) {
-    return '<div class="insight"><div class="k">' + k + '</div>' +
-      '<div class="v ' + (clase || '') + '">' + v + '</div>' +
-      '<div class="s">' + (s || '') + '</div></div>';
-  }
-
-  // Mejor y peor mes por neto (solo meses ya cerrados: el actual va a medias)
-  var cerrados = conDatos.filter(function (m) { return m.mes !== mesHoy; });
-  var mejor = null, peor = null;
-  cerrados.forEach(function (m) {
-    var neto = m.ingresos - m.gastos;
-    if (!mejor || neto > (mejor.ingresos - mejor.gastos)) mejor = m;
-    if (!peor || neto < (peor.ingresos - peor.gastos)) peor = m;
-  });
-
-  // Promedio de gasto de los últimos 3 meses cerrados
-  var ult3 = cerrados.slice(-3);
-  var promGasto = ult3.length ? ult3.reduce(function (a, m) { return a + m.gastos; }, 0) / ult3.length : 0;
-
-  // Tasa de ahorro del mes en curso: (ingresos − gastos) / ingresos
-  var act = datos.resumen.mesActual;
-  var tasaAhorro = act.ingresos > 0 ? Math.round((act.ingresos - act.gastos) / act.ingresos * 100) : null;
-
-  var html = '';
-  html += tarjeta('Mejor mes', mejor ? '+' + fmtBase(mejor.ingresos - mejor.gastos) : '—',
-    mejor ? nombreMes(mejor.mes) : 'sin datos', 'verde');
-  html += tarjeta('Peor mes', peor ? fmtBase(peor.ingresos - peor.gastos) : '—',
-    peor ? nombreMes(peor.mes) : 'sin datos', peor && (peor.ingresos - peor.gastos) < 0 ? 'rojo' : '');
-  html += tarjeta('Gasto prom. 3M', ult3.length ? fmtBase(Math.round(promGasto)) : '—',
-    ult3.length ? 'últimos ' + ult3.length + ' meses' : 'sin datos');
-  html += tarjeta('Tasa de ahorro', tasaAhorro === null ? '—' : tasaAhorro + '%',
-    'este mes', tasaAhorro === null ? '' : (tasaAhorro >= 0 ? 'verde' : 'rojo'));
-  $('insights').innerHTML = html;
-}
-
-/** (4) Composición del patrimonio por cuenta: hoy vs hace 3 y 6 meses (barras apiladas). */
-function renderComposicion() {
-  var activos = cuentasActivas();
-  var todos = datos.resumen.meses; // cronológico, 12
-  var idxHoy = todos.length - 1;
-
-  // Snapshots disponibles: hace 6m, hace 3m, hoy (los que existan en el rango)
-  var snaps = [];
-  if (idxHoy - 6 >= 0) snaps.push({ etq: 'Hace 6m', mes: todos[idxHoy - 6] });
-  if (idxHoy - 3 >= 0) snaps.push({ etq: 'Hace 3m', mes: todos[idxHoy - 3] });
-  snaps.push({ etq: 'Hoy', mes: null });
-
-  var vacia = activos.length === 0 || snaps.length < 2;
-  $('composicion-vacia').hidden = !vacia;
-  $('chart-composicion').parentElement.style.display = vacia ? 'none' : 'block';
-  if (vacia) return;
-
-  var datasets = activos.map(function (c, i) {
-    return {
-      label: c.cuenta,
-      backgroundColor: c.color || PALETA[i % PALETA.length],
-      borderRadius: 4,
-      data: snaps.map(function (s) {
-        // COP: snapshot pasado usa inicioPorCuenta; "Hoy" usa el saldo actual
-        var nativo = s.mes ? (s.mes.inicioPorCuenta[c.cuenta] || 0) : c.saldo;
-        return Math.max(0, nativo) * (c.tasa !== undefined ? c.tasa : 1);
-      })
-    };
-  });
-
-  // Firma: si el patrimonio por cuenta no cambió, no hay nada que redibujar
-  var firmaComp = monedaBase + '|' + snaps.map(function (s) { return s.etq; }).join(',') + '|' +
-    datasets.map(function (d) { return d.label + ':' + d.data.join(','); }).join(';');
-  var igualComp = mismaFirma('composicion', firmaComp);
-  if (chartComposicion && igualComp) return;
-  if (chartComposicion) { chartComposicion.destroy(); chartComposicion = null; }
-  chartComposicion = new Chart($('chart-composicion'), {
-    type: 'bar',
-    data: { labels: snaps.map(function (s) { return s.etq; }), datasets: datasets },
-    options: {
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { labels: { boxWidth: 12, font: { size: 11 } } },
-        tooltip: { callbacks: { label: function (ctx) { return ' ' + ctx.dataset.label + ': ' + fmtBase(ctx.parsed.y); } } }
-      },
-      scales: {
-        x: { stacked: true },
-        y: { stacked: true, ticks: { callback: function (v, i, ticks) { return etiquetaEjeBase(v, ticks); } } }
-      }
-    }
-  });
-}
-
-/** (5) Gasto de las 3–5 categorías top en el tiempo (líneas por mes). */
-function renderCatsTiempo() {
-  var meses = datos.resumen.meses.slice(-6); // últimos 6 meses, legible
-  // Total por categoría en el rango para elegir las top
-  var totales = {};
-  meses.forEach(function (m) {
-    Object.keys(m.gastosPorCategoria).forEach(function (cat) {
-      totales[cat] = (totales[cat] || 0) + m.gastosPorCategoria[cat];
-    });
-  });
-  var top = Object.keys(totales).sort(function (a, b) { return totales[b] - totales[a]; }).slice(0, 5);
-  var vacia = top.length === 0;
-  $('cats-tiempo-vacia').hidden = !vacia;
-  $('chart-cats-tiempo').parentElement.style.display = vacia ? 'none' : 'block';
-  if (vacia) return;
-
-  var iconos = {};
-  datos.categorias.forEach(function (c) { iconos[c.categoria] = c.icono; });
-  var datasets = top.map(function (cat, i) {
-    return {
-      label: cat, // sin emoji: las gráficas no pintan los iconos SVG
-      data: meses.map(function (m) { return m.gastosPorCategoria[cat] || 0; }),
-      borderColor: PALETA[i % PALETA.length],
-      backgroundColor: PALETA[i % PALETA.length],
-      tension: 0.3, pointRadius: 2, borderWidth: 2, fill: false
-    };
-  });
-  var firmaCats = monedaBase + '|' + meses.map(function (m) { return m.mes; }).join(',') + '|' +
-    datasets.map(function (d) { return d.label + ':' + d.data.join(','); }).join(';');
-  var igualCats = mismaFirma('catsTiempo', firmaCats);
-  if (chartCatsTiempo && igualCats) return;
-  if (chartCatsTiempo) { chartCatsTiempo.destroy(); chartCatsTiempo = null; }
-  chartCatsTiempo = new Chart($('chart-cats-tiempo'), {
-    type: 'line',
-    data: { labels: meses.map(function (m) { return nombreMes(m.mes); }), datasets: datasets },
-    options: {
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: { labels: { boxWidth: 12, font: { size: 11 } } },
-        tooltip: { callbacks: { label: function (ctx) { return ' ' + ctx.dataset.label + ': ' + fmtBase(ctx.parsed.y); } } }
-      },
-      scales: { y: { ticks: { callback: function (v, i, ticks) { return etiquetaEjeBase(v, ticks); } } } }
-    }
-  });
-}
+// ============================================================ UN MES
+/* Con cuánto empezó cada cuenta, y corregirlo. Según la fecha en que se empezó a
+   llevar la cuenta (su corte):
+     después del corte    se crea un ajuste el último día del mes anterior
+     el mes del corte     se cambia el saldo con el que empezó
+     antes del corte      no hay dato */
+var mesAbierto = null;
+var ajusteMes = null; // { cuenta, esSaldoInicial, base }
 
 function abrirMes(m) {
   mesAbierto = m;
-  ajusteMesCuenta = null;
-  ajusteMesModo = 'mov';
-  var antesDelCorte = m.mes < corteMesGlobal();
-  $('mes-titulo').textContent = nombreMes(m.mes);
-  $('mes-inicio').textContent = antesDelCorte ? '—' : fmtBase(m.inicio);
-  $('mes-ingresos').textContent = fmtBase(m.ingresos);
-  $('mes-gastos').textContent = fmtBase(m.gastos);
-  var neto = m.ingresos - m.gastos;
-  $('mes-neto').textContent = fmtBase(neto);
-  $('mes-neto').className = neto >= 0 ? 'verde' : 'rojo';
-  $('mes-ajuste').hidden = true;
-
-  // Una fila por cuenta. Tres casos según el mes y la fecha de corte:
-  //  - mes posterior al corte  -> "⚖️ Ajustar" (movimiento el último día del mes anterior)
-  //  - mes DEL corte           -> el inicio ES el saldo inicial -> "✏️ Saldo inicial"
-  //  - mes anterior al corte   -> sin dato (está dentro del saldo inicial)
-  var cont = $('mes-cuentas');
-  cont.innerHTML = '';
-  var fechaAjuste = ultimoDiaMesAnteriorCli(m.mes);
-  var huboSinDato = false;
-  datos.cuentas.forEach(function (c) {
-    var fila = document.createElement('div');
-    fila.className = 'ajuste-fila';
-    var nom = document.createElement('span');
-    nom.textContent = c.cuenta;
-    var der = document.createElement('b');
-    fila.appendChild(nom);
-    fila.appendChild(der);
-
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn-mini';
-    if (fechaAjuste >= c.fechaCorte) {
-      der.textContent = fmtNativo(m.inicioPorCuenta[c.cuenta], c.moneda);
-      btn.textContent = '⚖️ Ajustar';
-      btn.onclick = function () { elegirAjusteMes(c, 'mov'); };
-      fila.appendChild(btn);
-    } else if (m.mes === c.fechaCorte.substring(0, 7)) {
-      der.textContent = fmtNativo(c.saldoInicial, c.moneda);
-      btn.textContent = '✏️ Saldo inicial';
-      btn.onclick = function () { elegirAjusteMes(c, 'si'); };
-      fila.appendChild(btn);
-    } else {
-      der.textContent = '—';
-      huboSinDato = true;
-    }
-    cont.appendChild(fila);
-  });
-  $('mes-nota').textContent = huboSinDato
-    ? 'Las cuentas con "—" no tienen datos de este mes: es anterior a su fecha de corte, así que ya está contenido en su saldo inicial.'
-    : (m.mes === corteMesGlobal()
-        ? 'Este es el mes de la fecha de corte: su inicio es el saldo inicial de cada cuenta, editable con ✏️.'
-        : 'El ajuste crea un movimiento el ' + fechaAjuste + ' para que este mes empiece con el valor que digas.');
-  $('modal-mes').hidden = false;
+  ajusteMes = null;
+  $('mes-titulo').textContent = mayuscula(mesLargo(m.mes));
+  $('mes-inicio').textContent = m.mes < mesInicial() ? '—' : fmtBase(m.inicio);
+  var n = normalDe(m);
+  $('mes-ingresos').textContent = fmtBaseSigno(n.entro);
+  $('mes-gastos').textContent = fmtBase(-n.salio);
+  $('mes-neto').textContent = fmtBaseSigno(n.entro - n.salio);
+  $('mes-aparte').textContent = textoAparte(m);
+  $('mes-ajuste').hidden = $('mes-ajuste-guardar').hidden = true;
+  $('mes-nota').textContent = '';
+  var cierreAnterior = ultimoDiaMesAnteriorCli(m.mes);
+  pintarEn($('mes-cuentas'), datos.cuentas.filter(function (c) { return !c.cerrada; }).map(function (c) {
+    var esInicial = m.mes === c.fechaCorte.substring(0, 7) && cierreAnterior < c.fechaCorte;
+    var hay = cierreAnterior >= c.fechaCorte || esInicial;
+    var base = esInicial ? c.saldoInicial : m.inicioPorCuenta[c.cuenta];
+    if (!hay) return par(c.cuenta, '—'); // aún no se llevaba esta cuenta
+    var b = nodo('button', 'enlace num', fmtNativo(base, c.moneda));
+    b.title = 'Corregir';
+    b.onclick = function () { ajusteMes = { cuenta: c, esSaldoInicial: esInicial, base: base }; pintarAjusteMes(); };
+    return nodo('div', 'par', [nodo('span', '', c.cuenta), b]);
+  }));
+  $('mes-nota').textContent = 'Toca un saldo para corregirlo.';
+  abrirModal('modal-mes');
 }
-function cerrarMes() { $('modal-mes').hidden = true; mesAbierto = null; ajusteMesCuenta = null; }
-
-function elegirAjusteMes(c, modo) {
-  ajusteMesCuenta = c;
-  ajusteMesModo = modo;
-  var base = modo === 'si' ? c.saldoInicial : mesAbierto.inicioPorCuenta[c.cuenta];
-  $('mes-ajuste-titulo').textContent = modo === 'si'
-    ? 'Saldo inicial de ' + c.cuenta + ' (' + c.fechaCorte + ')'
-    : 'Inicio real de ' + c.cuenta + ' en ' + nombreMes(mesAbierto.mes);
-  $('mes-ajuste-valor').value = montoATexto(base);
-  $('mes-ajuste-simbolo').textContent = simboloDe(c.moneda);
-  $('mes-ajuste').hidden = false;
-  actualizarDifMes();
+function pintarAjusteMes() {
+  var a = ajusteMes;
+  $('mes-ajuste-titulo').textContent = 'Con cuánto empezó ' + a.cuenta.cuenta;
+  $('mes-ajuste-simbolo').textContent = simboloDe(a.cuenta.moneda);
+  $('mes-ajuste-valor').value = montoATexto(a.base);
+  $('mes-ajuste').hidden = $('mes-ajuste-guardar').hidden = false;
+  explicarAjusteMes();
   $('mes-ajuste-valor').focus();
+  $('mes-ajuste').scrollIntoView({ block: 'nearest' });
 }
-
-function actualizarDifMes() {
-  if (!ajusteMesCuenta || !mesAbierto) return;
-  var real = parsearMonto($('mes-ajuste-valor').value);
-  var elDif = $('mes-ajuste-dif'), elExplica = $('mes-ajuste-explica');
-  if (isNaN(real)) {
-    elDif.textContent = '—'; elDif.className = ''; elExplica.textContent = '';
-    $('mes-ajuste-guardar').disabled = true;
-    return;
-  }
-  var base = ajusteMesModo === 'si'
-    ? ajusteMesCuenta.saldoInicial
-    : mesAbierto.inicioPorCuenta[ajusteMesCuenta.cuenta];
-  var dif = real - base;
-  if (Math.abs(dif) < 0.01) dif = 0;
-  var mon = ajusteMesCuenta.moneda;
-  $('mes-ajuste-guardar').disabled = false;
-  elDif.textContent = (dif > 0 ? '+' : '') + fmtNativo(dif, mon);
-  elDif.className = dif === 0 ? '' : (dif > 0 ? 'verde' : 'rojo');
-  if (dif === 0) {
-    elExplica.textContent = '✔ Ya está cuadrado, no se cambiará nada.';
-  } else if (ajusteMesModo === 'si') {
-    elExplica.textContent = 'Se cambiará el saldo inicial de ' + ajusteMesCuenta.cuenta +
-      ' a ' + fmtNativo(real, mon) + '; el saldo actual se recalcula solo (no crea movimientos).';
-  } else {
-    elExplica.textContent = 'Se creará un ' + (dif > 0 ? 'Ingreso' : 'Gasto') + ' de ' + fmtNativo(Math.abs(dif), mon) +
-      ' en ' + ajusteMesCuenta.cuenta + ' con fecha ' + ultimoDiaMesAnteriorCli(mesAbierto.mes) +
-      ' (categoría Ajuste).';
-  }
+function explicarAjusteMes() {
+  var a = ajusteMes, dif = Math.round((parsearMonto($('mes-ajuste-valor').value) - a.base) * 100) / 100;
+  $('mes-ajuste-guardar').disabled = !dif;
+  $('mes-ajuste-explica').textContent = !dif ? '' : a.esSaldoInicial
+    ? 'Cambia el saldo con el que empezó la cuenta. El de hoy se mueve en ' + fmtSigno(dif, a.cuenta.moneda) + '.'
+    : 'Se registra un ' + (dif > 0 ? 'ingreso' : 'gasto') + ' de ' + fmtNativo(Math.abs(dif), a.cuenta.moneda) + ' el ' +
+      diaMes(ultimoDiaMesAnteriorCli(mesAbierto.mes)) + ', en la categoría Ajuste.';
 }
-
 function guardarAjusteMes() {
-  var real = parsearMonto($('mes-ajuste-valor').value);
-  if (isNaN(real)) return toast('Escribe el saldo con el que empezó', 'error');
-  var cuenta = ajusteMesCuenta.cuenta, mes = mesAbierto.mes, modo = ajusteMesModo;
-  cerrarMes();
-  if (modo === 'si') llamar('editarCuenta', [cuenta, { saldoInicial: real }]);
-  else llamar('ajustarInicioMes', [cuenta, mes, real]);
+  var real = parsearMonto($('mes-ajuste-valor').value), nombre = ajusteMes.cuenta.cuenta;
+  if (ajusteMes.esSaldoInicial) llamarDesde('modal-mes', 'editarCuenta', [nombre, { saldoInicial: real }]);
+  else llamarDesde('modal-mes', 'ajustarInicioMes', [nombre, mesAbierto.mes, real]);
 }
 
-/** Conecta Evolucion: el modal de un mes y los chips de vista de las graficas. */
 function conectarEvolucion() {
-  // Pestañas de Análisis y navegación de mes de la pestaña Categorías
-  document.querySelectorAll('.seg-tab').forEach(function (b) {
-    b.onclick = function () {
-      tabAnalisis = b.dataset.tab;
-      try { localStorage.setItem('tabAnalisis', tabAnalisis); } catch (e) { /* sin almacenamiento: solo esta sesión */ }
-      renderEvolucion();
-    };
-  });
-  var moverMes = function (paso) {
-    var meses = datos.resumen.meses;
-    var idx = meses.length - 1;
-    meses.forEach(function (m, k) { if (m.mes === mesAnalisis) idx = k; });
-    idx = Math.max(0, Math.min(meses.length - 1, idx + paso));
-    mesAnalisis = idx === meses.length - 1 ? null : meses[idx].mes;
-    renderAnalisisCats();
-  };
-  $('an-mes-ant').onclick = function () { moverMes(-1); };
-  $('an-mes-sig').onclick = function () { moverMes(1); };
-
-  // Modal de mes (detalle + ajuste del inicio)
-  $('mes-cerrar').onclick = cerrarMes;
-  $('modal-mes').onclick = function (e) { if (e.target === this) cerrarMes(); };
-  $('mes-ajuste-valor').addEventListener('input', function () {
-    formatearMontoEnVivo(this, true);
-    actualizarDifMes();
-  });
+  $('mes-ajuste-valor').addEventListener('input', function () { formatearMontoEnVivo(this, true); explicarAjusteMes(); });
   $('mes-ajuste-guardar').onclick = guardarAjusteMes;
-
-  // Vistas de cada grafica (dona/lista, I vs G/neto, por mes/por dia)
-  document.querySelectorAll('[data-vbarras]').forEach(function (b) {
-    b.onclick = function () {
-      vistaBarras = b.dataset.vbarras;
-      guardarPref('vistaBarras', vistaBarras);
-      renderEvolucion();
-    };
-  });
-  document.querySelectorAll('[data-vcats]').forEach(function (b) {
-    b.onclick = function () {
-      vistaCats = b.dataset.vcats;
-      guardarPref('vistaCats', vistaCats);
-      renderEvolucion();
-    };
-  });
-  $('chip-gran').onclick = function () {
-    granBarras = granBarras === 'dia' ? 'mes' : 'dia';
-    guardarPref('granBarras', granBarras);
-    renderEvolucion();
-  };
 }
 </script>
